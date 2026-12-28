@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv/
+.env
+*.key
+*.log
+*.whl
+*.safetensors
+*.part
+runtime/
+weights/
+bench-local*.json
