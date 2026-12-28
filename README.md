@@ -1,3 +1,16 @@
+<a href="https://github.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks/raw/refs/heads/main/media/flash-next.mp4">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="media/flash-next.jpg">
+    <img src="media/flash-next.webp" width="100%" alt="TensorFold × Qwen3.8 Flash Next on two DGX Sparks. Single-stream decode reached 97.17 tokens/s on prose and 169.83 on Python. Download the MP4 with sound.">
+  </picture>
+</a>
+
+<p align="center">
+  <a href="#install-and-start">Install in one command</a> ·
+  <a href="BENCHMARKS.md">Benchmark results</a> ·
+  <a href="https://github.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks/raw/refs/heads/main/media/flash-next.mp4">Download with sound (MP4, 8s)</a>
+</p>
+
 # Qwen3.8 Flash Next on two DGX Sparks
 
 **97.17 tok/s on prose · 169.83 tok/s on Python** with one active client, TensorFold and NVIDIA’s original NVFP4 checkpoint. This experimental recipe serves text over an OpenAI-compatible API with a 262,144-token window.
