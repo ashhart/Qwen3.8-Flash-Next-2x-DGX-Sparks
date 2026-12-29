@@ -1322,6 +1322,18 @@ index e06b9b85c..9d81a3516 100644
 +    gather_body<4>(in, out, packs, rank, recv, flags, send, ctrl, slot_bytes, counters, klass,
 +                   spin_limit, n_hca, world, nullptr, nullptr, nullptr, nullptr, 0, 0, picks);
 +}
+diff --git a/zig/src/cli/doctor_env.zig b/zig/src/cli/doctor_env.zig
+index 61caa1c7c..a946138ba 100644
+--- a/zig/src/cli/doctor_env.zig
++++ b/zig/src/cli/doctor_env.zig
+@@ -107,6 +107,7 @@ const env_rules = [_]EnvRule{
+     .{ .name = "TF_METAL4", .scope = .metal, .kind = .flag },
+     .{ .name = "TF_EXPLAIN", .scope = .common, .kind = .flag },
+     .{ .name = "TF_CACHE_WHY", .scope = .common, .kind = .flag },
++    .{ .name = "TF_PASS_UNOFFERED_TOOLS", .scope = .common, .kind = .flag },
+     .{ .name = "TF_CANONICAL_ROPE", .scope = .common, .kind = .flag },
+     .{ .name = "TF_STARTUP_RECEIPT", .scope = .common, .kind = .flag },
+     .{ .name = "TF_NO_TREES", .scope = .cuda_or_hip, .kind = .flag },
 diff --git a/zig/src/core/contract/flashnext_dflash2_cuda_records.zig b/zig/src/core/contract/flashnext_dflash2_cuda_records.zig
 index 47903afb9..2d87abec5 100644
 --- a/zig/src/core/contract/flashnext_dflash2_cuda_records.zig
@@ -6101,6 +6113,18 @@ index b4dca1ad8..b6ec6909f 100644
          try std.testing.expectEqual(warmQuietAt(F, 1) > 0, storeRules(F, 1, 2048).warm == .waits);
          try std.testing.expectEqual(warmQuiet(F), warmQuietAt(F, 2)); // ranks: the shared wait, as on main
      }
+diff --git a/zig/src/platform/environment.zig b/zig/src/platform/environment.zig
+index d6d5e53fe..f7f6c0f68 100644
+--- a/zig/src/platform/environment.zig
++++ b/zig/src/platform/environment.zig
+@@ -91,6 +91,7 @@ const stock_rules = @import("environment_wo_fast_rules.zig").rules ++ [_]Rule{
+     .{ .name = "TF_CUDA_QWEN_PROMPT_STAGES2", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (unset: on for GB10, off elsewhere; exact two-stage Qwen affine-4 prompt tiles at N5120 K17408 or K6144)" },
+     .{ .name = "TF_QWEN3_CUDA_ONE_ROW", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (default 0; 1 lets a Qwen3 CUDA 1-row projection take a probed second cuBLASLt algorithm)" },
+     .{ .name = "TF_CACHE_WHY", .scope = .common, .kind = .flag, .forms = "0 or 1 (1 adds tensorfold.prompt_cache to each reply: why its prompt resumed no further)" },
++    .{ .name = "TF_PASS_UNOFFERED_TOOLS", .scope = .common, .kind = .flag, .forms = "0 or 1 (default 0; 1 passes well-formed unoffered tool-call envelopes through as tool_calls instead of keeping raw markup as text)" },
+     .{ .name = "TF_CONTEXT_LENGTH_HTTP", .scope = .common, .kind = .flag, .forms = "0 or 1 (1 answers a streamed request's pre-stream context_length_exceeded with HTTP 400 JSON; default 0 keeps the SSE error event)" },
+     .{ .name = "TF_EXPLAIN", .scope = .common, .kind = .flag, .forms = "0 or 1 (default 0; one chosen kernel/path line per operation group and shape class)" },
+     .{ .name = "TF_VULKAN_BF16_ADD_FIX", .scope = .common, .kind = .flag, .blank_default = false, .forms = "0 or 1 (default 0 keeps main's Vulkan bf16 add; 1 selects the corrected add for small and subnormal operands)" },
 diff --git a/zig/src/platform/environment_flashnext_rules.zig b/zig/src/platform/environment_flashnext_rules.zig
 index 2aed7405c..3860e1cb2 100644
 --- a/zig/src/platform/environment_flashnext_rules.zig
@@ -6122,6 +6146,146 @@ index 2aed7405c..3860e1cb2 100644
      .{ .name = "TF_FLASHNEXT_MTP_WEIGHTS", .scope = .flashnext, .kind = .word, .words = &.{ "checkpoint", "mxfp8" }, .forms = "checkpoint or mxfp8 (unset or blank keeps checkpoint, the rows as stored; mxfp8 re-codes the drafter's BF16 linears on CUDA, less its two fusion projections and shared expert)" },
      .{ .name = "TF_FLASHNEXT_HEAD_MXFP8", .scope = .flashnext, .kind = .flag, .blank_default = false, .forms = "0 or 1 (default 0; MXFP8 lm_head re-code host contract, 1 is refused until a backend loads it)" },
      .{ .name = "TF_FLASHNEXT_GDN_VSPLIT", .scope = .flashnext, .kind = .flag, .blank_default = false, .forms = "0 or 1 (default 0; parallel-V bit-exact GDN prefill fn_gdn_chain_v8 on Qwen4-35B-A3B)" },
+diff --git a/zig/src/platform/environment_valid_cases.zig b/zig/src/platform/environment_valid_cases.zig
+index 656415e52..de9d31a0b 100644
+--- a/zig/src/platform/environment_valid_cases.zig
++++ b/zig/src/platform/environment_valid_cases.zig
+@@ -95,6 +95,8 @@ pub const valid = @import("environment_wo_fast_valid.zig").cases(Case) ++ [_]Cas
+     .{ .name = "TF_RANK_SECRET_FILE", .raw = "/etc/tensorfold/rank.key", .n = 0 },
+     .{ .name = "TF_CACHE_WHY", .raw = "0", .n = 0 },
+     .{ .name = "TF_CACHE_WHY", .raw = "1", .n = 1 },
++    .{ .name = "TF_PASS_UNOFFERED_TOOLS", .raw = "0", .n = 0 },
++    .{ .name = "TF_PASS_UNOFFERED_TOOLS", .raw = "1", .n = 1 },
+     .{ .name = "TF_CONTEXT_LENGTH_HTTP", .raw = "0", .n = 0 },
+     .{ .name = "TF_CONTEXT_LENGTH_HTTP", .raw = "1", .n = 1 },
+     .{ .name = "TF_EXPLAIN", .raw = "0", .n = 0 },
+diff --git a/zig/src/server/chat.zig b/zig/src/server/chat.zig
+index 9ea31d02b..1e02688b0 100644
+--- a/zig/src/server/chat.zig
++++ b/zig/src/server/chat.zig
+@@ -541,7 +541,7 @@ pub fn generate(srv: *Server, cx: *Cx, prepared: Prepared, sink: ?Sink, gone: an
+     errdefer if (!gen.engine_done) gen.cancel(); // the engine writes to the mailbox until it says finished
+     const result: Failure!Reply = blk: {
+         if (sink) |s| if (s.begin) |begin| begin(s.ctx, prepared.prompt_len) catch break :blk error.Cancelled;
+-        if (gen.incremental == null and sink != null and input.tools.len > 0 and srv.text.vtable.format != .kimi and !@import("chat_inkling2.zig").enabled(srv)) gen.calls = tool_stream.Streamer.init(a, input.tools) catch |e| break :blk e;
++        if (gen.incremental == null and sink != null and input.tools.len > 0 and srv.text.vtable.format != .kimi and !@import("chat_inkling2.zig").enabled(srv)) gen.calls = tool_stream.Streamer.initWithOptions(a, input.tools, srv.config.pass_unoffered_tools) catch |e| break :blk e;
+         gen.loop(gone) catch |e| break :blk e;
+         break :blk gen.finish(cx, prepared.prompt_len, received, prepared.thinking, prepared.reasoning, effort, prepared.sampled, prepared.drafts);
+     };
+diff --git a/zig/src/server/chat_generation.zig b/zig/src/server/chat_generation.zig
+index bbe1a6700..4fd3f4364 100644
+--- a/zig/src/server/chat_generation.zig
++++ b/zig/src/server/chat_generation.zig
+@@ -93,7 +93,7 @@ pub const Generation = struct {
+     /// Whether the route's parser finds a call or refused envelope in `text` taken as the answer.
+     fn callIn(g: *const Generation, text: []const u8) Allocator.Error!bool {
+         if (g.tools.len == 0) return false;
+-        const parsed = try tool_parse.parse(g.a, try tool_mistral.rewrite(g.a, try tool_lfm2.dsml(g.a, try tool_ernie.dsmlFor(g.srv, g.a, text, g.tools, true), g.tools, true), g.tools, true), g.tools, null);
++        const parsed = try tool_parse.parseWithOptions(g.a, try tool_mistral.rewrite(g.a, try tool_lfm2.dsml(g.a, try tool_ernie.dsmlFor(g.srv, g.a, text, g.tools, true), g.tools, true), g.tools, true), g.tools, null, .{ .pass_unoffered = g.srv.config.pass_unoffered_tools });
+         return parsed.calls != null or parsed.rejected_envelopes > 0;
+     }
+ 
+@@ -107,7 +107,7 @@ pub const Generation = struct {
+     fn closeCall(g: *const Generation, text: []const u8) Allocator.Error![]const u8 {
+         const t = g.collected.items;
+         if (g.tools.len == 0 or t.len == 0 or !g.eos(t[t.len - 1])) return "";
+-        return tool_parse.closeCall(g.a, text, g.tools);
++        return tool_parse.closeCallWithOptions(g.a, text, g.tools, g.srv.config.pass_unoffered_tools);
+     }
+ 
+     /// The engine's stop check, here: the newest tokens' text holds a stop string.
+@@ -416,7 +416,7 @@ pub const Generation = struct {
+             const thought = g.streamed_reasoning.text.items;
+             if (reasoning) |r| if (std.mem.startsWith(u8, r, thought) and r.len > thought.len)
+                 try g.emit(sink, try deltaOf(a, "reasoning_content", r[thought.len..]));
+-            const shown = if (g.calls != null) try tool_stream.endProse(a, content, if (read) content else text, g.tools, reason, g.single) else content;
++            const shown = if (g.calls != null) try tool_stream.endProseWithOptions(a, content, if (read) content else text, g.tools, reason, g.single, g.srv.config.pass_unoffered_tools) else content;
+             const sent = g.streamed.text.items;
+             const rest = if (std.mem.startsWith(u8, shown, sent) and shown.len > sent.len) shown[sent.len..] else "";
+             if (rest.len > 0) try g.emit(sink, .{ .string = rest });
+diff --git a/zig/src/server/cli.zig b/zig/src/server/cli.zig
+index 19c4f89e8..cb0241ed0 100644
+--- a/zig/src/server/cli.zig
++++ b/zig/src/server/cli.zig
+@@ -201,7 +201,7 @@ pub const flags = [_]Flag{
+ } ++ @import("cli_gpu_flags.zig").flags ++ @import("cli_dsv41.zig").flags ++ @import("cli_remote.zig").flags(Flag, served("--mcdma-produce"));
+ 
+ /// The variables this binary honours as the Python engine does, then the CUDA build's or the Metal build's.
+-pub const env = [_][]const u8{ "TENSORFOLD_API_KEY", "TENSORFOLD_NO_LIVE", "TENSORFOLD_SEED_SALT", "TENSORFOLD_REQUEST_LOG", "TENSORFOLD_REQUEST_LOG_REPLIES", "TENSORFOLD_REQUEST_JOURNAL", "TENSORFOLD_TOOL_ID_KEY_FILE", "TENSORFOLD_PHASE_METRICS", "TENSORFOLD_LIBPDFIUM", "TENSORFOLD_MAX_PDF_PAGES", "TENSORFOLD_DEVICE_CHECK", @import("resource_limits").switch_name, "HF_HOME", "HF_HUB_CACHE", "BRAVE_SEARCH_API_KEY", "TENSORFOLD_PARALLEL", "TF_QWEN_MLP_SEG", "TF_QWEN_PROMPT_SPLITK", "TF_QWEN_MERGE_WIDE", "TF_QWEN_PROMPT_SPLITK_VERIFY", "TF_QWEN_PROMPT_COOP", "TF_QWEN_INT8_TILES", "TF_QWEN_LAZY_SAVE", "TF_QWEN_LAZY_SAVE_VERIFY", "TF_QWEN_STARTS_MERGE", "TF_LOAD_PREFETCH", "TENSORFOLD_ADMISSION_SPF", "TENSORFOLD_PREFILL_SHARE", "TENSORFOLD_PREFILL_BUDGET", "TENSORFOLD_PREFILL_BETWEEN", "TENSORFOLD_PREFILL_POLICY", "TENSORFOLD_PREFILL_TOKENS", "TENSORFOLD_PREFIX_TREE", "TENSORFOLD_PREFIX_TREE_PAGES", "TENSORFOLD_PREFIX_WAIT_MS", "TENSORFOLD_PRIORITY_AGE_MS", "TENSORFOLD_PRESSURE_CACHE_PERCENT", "TENSORFOLD_RESTORE_PREFETCH", "TENSORFOLD_RESTORE_PREFETCH_GIB", "TENSORFOLD_RESTORE_PREFETCH_MS", "TENSORFOLD_PULL_CONNECT_SECONDS", "TENSORFOLD_PULL_STALL_SECONDS", "TENSORFOLD_ROWS_SECOND_SIGHT", "TENSORFOLD_LEARN_RECLAIM_OTHERS", "TENSORFOLD_ROWS_RAM_CACHE_FLOOR_MIB", "TF_IMPRINT_MIN_TOKENS", "TF_IMPRINT_MIN_NEW_TOKENS", "TF_IMPRINT_MIN_TURNS", "TF_CACHE_EVICT", "TF_KV_COMPRESS_LOSSLESS", "TF_PROMPT_MESSAGE_STARTS_HEAD", "TF_CACHE_WHY", "TF_CONTEXT_LENGTH_HTTP", "TF_SHARED_PRICE_LOG", "TF_STARTUP_RECEIPT", "TF_QWEN_PDL", "TF_QWEN_DECODE_W2", "TENSORFOLD_LOG_TIME", "TENSORFOLD_TOOL_GRAMMAR", "TF_DSV41_TOOL_GRAMMAR", "TF_GLM_WORLD", "TF_GLM_CLEAR_THINKING", "TF_DSV41_SCHEMA_PROMPT", "TF_SLIDE_TAKE_OUT_CHECK", "TF_DS_NON_BOS_GUARD", "TF_RANK_SECRET_FILE", "TF_LOOP_ADAPTER", "TF_HC_CASCADE_ADAPTER", "TF_HC_CASCADE_PHASE_GATED", "TF_EXPLAIN", "TF_CANONICAL_ROPE", "TF_EDIT_CACHE", "TF_SUFFIX_VOTE", "TF_INDEXED_SUFFIX", "TF_ADAPTIVE_DEPTH", "TF_ENTROPY_DRAFT_GOV", "TF_SERVE_AUTOTUNE", "TF_EDIT_COPY_DRAFT", "TF_SHARED_VERIFY_MEASURED_RATE", "TF_PACKED_PREFILL", "TF_X3_COPY_CAP", "TENSORFOLD_SWITCH_DRAIN_TIMEOUT_S", "TF_VULKAN_BF16_ADD_FIX", "TF_VULKAN_FINITE_LOGITS_SG", "TF_VULKAN_GDN_SPLIT_SG", "TF_VULKAN_NORM_SUBGROUP", "TF_VULKAN_PLE_SHUFFLE", "TF_QWEN4_DFLASH_SHARED_2", "TF_QWEN4_PREFILL_INVARIANT", "TF_QWEN4_SSD_SPARSE_STATE", "TF_QWEN4_FAST_PROJ", "TF_QWEN4_FUSED_ARGMAX", "TF_QWEN4_LAZY_MAPS", "TF_RECALL_MIN_MATCH", "TF_RECALL_SHORT_MAX", "TF_Q4_ROWPAR_QKN", "TF_VULKAN_ARGREDUCE_SG", "TF_GLM_MIXED_NAX", "TF_VERIFY_SINK_AUDIT", "TF_LOOP_GUARD_STRICT", "TF_ACTIVE_KV_SSD_SPILL", "TENSORFOLD_ROWS_SYNC", "TF_BOOT_TRACE" } ++
++pub const env = [_][]const u8{ "TENSORFOLD_API_KEY", "TENSORFOLD_NO_LIVE", "TENSORFOLD_SEED_SALT", "TENSORFOLD_REQUEST_LOG", "TENSORFOLD_REQUEST_LOG_REPLIES", "TENSORFOLD_REQUEST_JOURNAL", "TENSORFOLD_TOOL_ID_KEY_FILE", "TENSORFOLD_PHASE_METRICS", "TENSORFOLD_LIBPDFIUM", "TENSORFOLD_MAX_PDF_PAGES", "TENSORFOLD_DEVICE_CHECK", @import("resource_limits").switch_name, "HF_HOME", "HF_HUB_CACHE", "BRAVE_SEARCH_API_KEY", "TENSORFOLD_PARALLEL", "TF_QWEN_MLP_SEG", "TF_QWEN_PROMPT_SPLITK", "TF_QWEN_MERGE_WIDE", "TF_QWEN_PROMPT_SPLITK_VERIFY", "TF_QWEN_PROMPT_COOP", "TF_QWEN_INT8_TILES", "TF_QWEN_LAZY_SAVE", "TF_QWEN_LAZY_SAVE_VERIFY", "TF_QWEN_STARTS_MERGE", "TF_LOAD_PREFETCH", "TENSORFOLD_ADMISSION_SPF", "TENSORFOLD_PREFILL_SHARE", "TENSORFOLD_PREFILL_BUDGET", "TENSORFOLD_PREFILL_BETWEEN", "TENSORFOLD_PREFILL_POLICY", "TENSORFOLD_PREFILL_TOKENS", "TENSORFOLD_PREFIX_TREE", "TENSORFOLD_PREFIX_TREE_PAGES", "TENSORFOLD_PREFIX_WAIT_MS", "TENSORFOLD_PRIORITY_AGE_MS", "TENSORFOLD_PRESSURE_CACHE_PERCENT", "TENSORFOLD_RESTORE_PREFETCH", "TENSORFOLD_RESTORE_PREFETCH_GIB", "TENSORFOLD_RESTORE_PREFETCH_MS", "TENSORFOLD_PULL_CONNECT_SECONDS", "TENSORFOLD_PULL_STALL_SECONDS", "TENSORFOLD_ROWS_SECOND_SIGHT", "TENSORFOLD_LEARN_RECLAIM_OTHERS", "TENSORFOLD_ROWS_RAM_CACHE_FLOOR_MIB", "TF_IMPRINT_MIN_TOKENS", "TF_IMPRINT_MIN_NEW_TOKENS", "TF_IMPRINT_MIN_TURNS", "TF_CACHE_EVICT", "TF_KV_COMPRESS_LOSSLESS", "TF_PROMPT_MESSAGE_STARTS_HEAD", "TF_CACHE_WHY", "TF_PASS_UNOFFERED_TOOLS", "TF_CONTEXT_LENGTH_HTTP", "TF_SHARED_PRICE_LOG", "TF_STARTUP_RECEIPT", "TF_QWEN_PDL", "TF_QWEN_DECODE_W2", "TENSORFOLD_LOG_TIME", "TENSORFOLD_TOOL_GRAMMAR", "TF_DSV41_TOOL_GRAMMAR", "TF_GLM_WORLD", "TF_GLM_CLEAR_THINKING", "TF_DSV41_SCHEMA_PROMPT", "TF_SLIDE_TAKE_OUT_CHECK", "TF_DS_NON_BOS_GUARD", "TF_RANK_SECRET_FILE", "TF_LOOP_ADAPTER", "TF_HC_CASCADE_ADAPTER", "TF_HC_CASCADE_PHASE_GATED", "TF_EXPLAIN", "TF_CANONICAL_ROPE", "TF_EDIT_CACHE", "TF_SUFFIX_VOTE", "TF_INDEXED_SUFFIX", "TF_ADAPTIVE_DEPTH", "TF_ENTROPY_DRAFT_GOV", "TF_SERVE_AUTOTUNE", "TF_EDIT_COPY_DRAFT", "TF_SHARED_VERIFY_MEASURED_RATE", "TF_PACKED_PREFILL", "TF_X3_COPY_CAP", "TENSORFOLD_SWITCH_DRAIN_TIMEOUT_S", "TF_VULKAN_BF16_ADD_FIX", "TF_VULKAN_FINITE_LOGITS_SG", "TF_VULKAN_GDN_SPLIT_SG", "TF_VULKAN_NORM_SUBGROUP", "TF_VULKAN_PLE_SHUFFLE", "TF_QWEN4_DFLASH_SHARED_2", "TF_QWEN4_PREFILL_INVARIANT", "TF_QWEN4_SSD_SPARSE_STATE", "TF_QWEN4_FAST_PROJ", "TF_QWEN4_FUSED_ARGMAX", "TF_QWEN4_LAZY_MAPS", "TF_RECALL_MIN_MATCH", "TF_RECALL_SHORT_MAX", "TF_Q4_ROWPAR_QKN", "TF_VULKAN_ARGREDUCE_SG", "TF_GLM_MIXED_NAX", "TF_VERIFY_SINK_AUDIT", "TF_LOOP_GUARD_STRICT", "TF_ACTIVE_KV_SSD_SPILL", "TENSORFOLD_ROWS_SYNC", "TF_BOOT_TRACE" } ++
+     (if (cuda_build) [_][]const u8{ "TF_FLASHNEXT_MESSAGE_STARTS", "TF_CUDA_DEVICE", "TF_CUDA_SEGMENTS", "TENSORFOLD_CUDA_KERNELS", "TENSORFOLD_MEMORY_RESERVE_GIB", "TENSORFOLD_CUDA_MEMORY_LIMIT_GB", "TENSORFOLD_P2P_DIAGNOSTICS", "TENSORFOLD_P2P_PROBE", "TF_QWEN4_PROFILE", "TF_X_DECODE_FEEDBACK", "TF_NEMOCHONK_ADAPTIVE_TOPK" } else [_][]const u8{}) ++
+     (if (builtin.os.tag == .macos) [_][]const u8{ "TF_Q27_PROFILE", "TF_QWEN4_PROFILE", "TF_QWEN4_METAL_PROJECTION" } else [_][]const u8{});
+ pub const Args = @import("cli_args.zig").Args;
+diff --git a/zig/src/server/late_system_retained_test.zig b/zig/src/server/late_system_retained_test.zig
+index 02405c278..3c5dab81f 100644
+--- a/zig/src/server/late_system_retained_test.zig
++++ b/zig/src/server/late_system_retained_test.zig
+@@ -310,6 +310,65 @@ test "tool visibility HTTP: metrics count kept unoffered and malformed calls" {
+     try std.testing.expectEqual(@as(?u64, 1), metricValue(out.written(), "kept_tool_calls_malformed_total"));
+ }
+ 
++test "tool visibility HTTP: pass_unoffered_tools emits unoffered envelopes as tool_calls whole and streamed" {
++    var text: DropLate = .{};
++    var backend: Capture = .{ .reply = "Checking the vault.\n<tool_call>\n<function=vault_list>\n<parameter=path>\nimported/\n</parameter>\n</function>\n</tool_call>" };
++    defer std.testing.allocator.free(backend.prompt);
++    const srv = try server.Server.init(std.testing.allocator, std.testing.io, backend.engine(), text.text(), .{
++        .served_name = "m",
++        .model_ids = &.{"m"},
++        .enable_thinking = false,
++        .use_drafts = false,
++        .pass_unoffered_tools = true,
++    }, null);
++    defer srv.deinit();
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++
++    const whole = try exchange(srv, "/v1/chat/completions", prose_chat ++ "}");
++    defer std.testing.allocator.free(whole.body);
++    const body = (try json.parse(a, whole.body)).ok;
++    const choice = body.get("choices").?.array[0];
++    try std.testing.expectEqualStrings("tool_calls", choice.strField("finish_reason").?);
++    const msg = choice.get("message").?;
++    try std.testing.expectEqualStrings("Checking the vault.", msg.strField("content").?);
++    const call_fn = msg.get("tool_calls").?.array[0].get("function").?;
++    try std.testing.expectEqualStrings("vault_list", call_fn.strField("name").?);
++    try std.testing.expectEqualStrings("{\"path\":\"imported/\"}", call_fn.strField("arguments").?);
++    try std.testing.expect(body.get("tensorfold").?.get("kept_tool_calls") == null);
++
++    const streamed = try exchange(srv, "/v1/chat/completions", prose_chat ++ ",\"stream\":true}");
++    defer std.testing.allocator.free(streamed.body);
++    var stream_name: []const u8 = "";
++    var stream_args: std.ArrayList(u8) = .empty;
++    var stream_prose: std.ArrayList(u8) = .empty;
++    var stream_finish: []const u8 = "";
++    var lines = std.mem.splitScalar(u8, streamed.body, '\n');
++    while (lines.next()) |line| {
++        if (!std.mem.startsWith(u8, line, "data: ")) continue;
++        const data = std.mem.trimEnd(u8, line["data: ".len..], "\r");
++        if (std.mem.eql(u8, data, "[DONE]")) continue;
++        const chunk = (try json.parse(a, data)).ok;
++        if (chunk.get("tensorfold")) |tf| try std.testing.expect(tf.get("kept_tool_calls") == null);
++        const choices = chunk.get("choices").?.array;
++        if (choices.len == 0) continue;
++        if (choices[0].strField("finish_reason")) |fr| stream_finish = fr;
++        if (choices[0].get("delta")) |delta| {
++            if (delta.strField("content")) |c| try stream_prose.appendSlice(a, c);
++            if (delta.get("tool_calls")) |tc| {
++                const f = tc.array[0].get("function").?;
++                if (f.strField("name")) |n| stream_name = n;
++                if (f.strField("arguments")) |frag| try stream_args.appendSlice(a, frag);
++            }
++        }
++    }
++    try std.testing.expectEqualStrings("tool_calls", stream_finish);
++    try std.testing.expectEqualStrings("Checking the vault.", stream_prose.items);
++    try std.testing.expectEqualStrings("vault_list", stream_name);
++    try std.testing.expectEqualStrings("{\"path\":\"imported/\"}", stream_args.items);
++}
++
+ fn metricValue(body: []const u8, comptime name: []const u8) ?u64 {
+     const full = "tensorfold:" ++ name;
+     var lines = std.mem.splitScalar(u8, body, '\n');
 diff --git a/zig/src/server/message_starts.zig b/zig/src/server/message_starts.zig
 index 1c4cfcbdd..ecc41840f 100644
 --- a/zig/src/server/message_starts.zig
@@ -6164,6 +6328,43 @@ index 1c4cfcbdd..ecc41840f 100644
  
  /// The candidates in `bytes` where a token of `ids` begins, while the tokens' own bytes still spell `text` exactly.
  fn tokenEdges(t: model_text.Text, a: Allocator, text: []const u8, ids: []const u32, bytes: []const usize) Allocator.Error![]const Edge {
+diff --git a/zig/src/server/openai_calls.zig b/zig/src/server/openai_calls.zig
+index 5256b28ea..f587ebec8 100644
+--- a/zig/src/server/openai_calls.zig
++++ b/zig/src/server/openai_calls.zig
+@@ -28,15 +28,28 @@ pub fn attach(r: anytype, reply: *chat.Reply) Allocator.Error!?[]Value {
+         const returned = if (@import("chat_inkling2.zig").enabled(r.srv)) try numbered(r, kept) else kept;
+         return @import("tool_loop_guard.zig").filter(r, reply, returned, reply.native_cut_call);
+     }
+-    const parsed = try tool_parse.parse(r.a, reply.content, tools, r.plan.policy.maxCalls());
++    const pass_unoffered = r.srv.config.pass_unoffered_tools;
++    const parsed = try tool_parse.parseWithOptions(r.a, reply.content, tools, r.plan.policy.maxCalls(), .{ .pass_unoffered = pass_unoffered });
++    for (parsed.resolved_aliases) |alias| {
++        log.line("info: resolved tool call name '{s}' -> '{s}'", .{ alias.written, alias.offered });
++    }
++    if (parsed.passed_unoffered > 0) {
++        const names = try std.mem.join(r.a, ", ", parsed.passed_unoffered_names);
++        log.line("warning: passed through {d} unoffered tool call(s) to client ([{s}])", .{ parsed.passed_unoffered, names });
++    }
+     if (parsed.rejected_envelopes > 0) {
+-        log.line("warning: kept {d} malformed or unoffered tool envelopes as content", .{parsed.rejected_envelopes});
++        if (parsed.unoffered_names.len > 0) {
++            const names = try std.mem.join(r.a, ", ", parsed.unoffered_names);
++            log.line("warning: kept {d} tool envelopes as content (unoffered={d} [{s}], malformed={d})", .{ parsed.rejected_envelopes, parsed.kept_unoffered, names, parsed.kept_malformed });
++        } else {
++            log.line("warning: kept {d} tool envelopes as content (unoffered={d}, malformed={d})", .{ parsed.rejected_envelopes, parsed.kept_unoffered, parsed.kept_malformed });
++        }
+         r.srv.metrics.keptToolCalls(r.srv.io, parsed.kept_unoffered, parsed.kept_malformed);
+         if (reply.runtime == .object) try reply.runtime.object.put(r.a, "kept_tool_calls", try keptBlock(r.a, parsed));
+     }
+     // max_tokens cut a call the stream had begun: the whole reply returns it cut too (#1238), but see ``withoutCut``
+-    const cut = if (!r.plan.policy.single and std.mem.eql(u8, reply.finish_reason, "length")) try tool_stream.cutCalls(r.a, reply.content, tools) else null;
+-    if (cut != null) reply.content = try tool_stream.cutProse(r.a, reply.content, tools);
++    const cut = if (!r.plan.policy.single and std.mem.eql(u8, reply.finish_reason, "length")) try tool_stream.cutCallsWithOptions(r.a, reply.content, tools, pass_unoffered) else null;
++    if (cut != null) reply.content = try tool_stream.cutProseWithOptions(r.a, reply.content, tools, pass_unoffered);
+     const found = cut orelse parsed.calls;
+     const cut_call: ?*json.Object = if (cut) |list| if (list.len > 0) list[list.len - 1].object else null else null;
+     const calls = (if (r.turn != null) cortheon.clientCalls(found) else found) orelse {
 diff --git a/zig/src/server/prompt.zig b/zig/src/server/prompt.zig
 index 62ea0bc25..0c74c84af 100644
 --- a/zig/src/server/prompt.zig
@@ -6362,32 +6563,106 @@ index 62ea0bc25..0c74c84af 100644
      if (out_ids) |o| o.* = probe;
      const i = std.mem.indexOfDiff(u32, prompt, probe) orelse return 0;
      return if (i < prompt.len) i else 0;
+diff --git a/zig/src/server/serve.zig b/zig/src/server/serve.zig
+index 308973c43..2a1087627 100644
+--- a/zig/src/server/serve.zig
++++ b/zig/src/server/serve.zig
+@@ -267,6 +267,7 @@ pub fn run(gpa: Allocator, io: std.Io, args: cli.Args, s: Setup) u8 {
+         .journal = journal,
+         .phase_metrics = if (env(s, "TENSORFOLD_PHASE_METRICS")) |v| std.mem.eql(u8, v, "1") else false,
+         .cache_why = @import("sys").environment.value(bool, "TF_CACHE_WHY", env(s, "TF_CACHE_WHY"), false) catch return 1,
++        .pass_unoffered_tools = @import("sys").environment.value(bool, "TF_PASS_UNOFFERED_TOOLS", env(s, "TF_PASS_UNOFFERED_TOOLS"), false) catch return 1,
+         .spark_stats = spark_stats,
+         .dashboard = args.dashboard,
+         .compact_at = if (args.compact_auto) .{ .auto = {} } else if (args.compact_fraction) |f| .{ .fraction = f } else null,
+diff --git a/zig/src/server/server_config.zig b/zig/src/server/server_config.zig
+index 14709d1ae..eebaaf5cf 100644
+--- a/zig/src/server/server_config.zig
++++ b/zig/src/server/server_config.zig
+@@ -73,6 +73,7 @@ pub const Config = struct {
+     /// TENSORFOLD_PHASE_METRICS=1: /metrics adds the queue phase's histogram; unset, its families are as before.
+     phase_metrics: bool = false,
+     cache_why: bool = false, // TF_CACHE_WHY=1: each reply's tensorfold block says why its prompt resumed no further
++    pass_unoffered_tools: bool = false, // TF_PASS_UNOFFERED_TOOLS=1: pass well-formed unoffered tool envelopes through as tool_calls
+     /// The Spark server's keys in each reply's ``tensorfold`` block (spark_wire.zig): DeepSeek-V4, or TENSORFOLD_WIRE.
+     spark_stats: bool = false,
+     /// Null keeps every reply identical to a server that has no compaction.
 diff --git a/zig/src/server/stream_tool_bridge.zig b/zig/src/server/stream_tool_bridge.zig
-index 489565f3c..e3db04ad1 100644
+index 489565f3c..15e15cc21 100644
 --- a/zig/src/server/stream_tool_bridge.zig
 +++ b/zig/src/server/stream_tool_bridge.zig
-@@ -108,13 +108,17 @@ pub const Stream = struct {
+@@ -2,7 +2,11 @@ const std = @import("std");
+ const json = @import("json");
+ const stream = @import("core").stream_tool;
+ const chat = @import("chat.zig");
++const reply_text = @import("reply_text.zig");
+ const tool_params = @import("tool_params.zig");
++const tool_parse = @import("tool_parse.zig");
++const tool_specs = @import("tool_specs.zig");
++const log = @import("log.zig");
+ 
+ /// Decided before any output: a late fallback could not take back events already streamed.
+ pub fn eligible(g: anytype) bool {
+@@ -69,6 +73,8 @@ pub const Stream = struct {
+     parser: stream.StreamParser,
+     output: chat.Sink,
+     tools: []const @import("json").Value,
++    offered_names: []const []const u8,
++    pass_unoffered: bool = false,
+     chunk: std.heap.ArenaAllocator,
+     held: std.ArrayList(stream.StreamEvent) = .empty,
+     complete: u32 = 0,
+@@ -79,8 +85,14 @@ pub const Stream = struct {
+     stop_index: ?u32 = null,
+ 
+     pub fn init(g: anytype) error{OutOfMemory}!Stream {
++        var names: std.ArrayList([]const u8) = .empty;
++        for (g.tools) |tool| {
++            const name = try tool_specs.toolName(g.a, tool);
++            if (name.len > 0) try names.append(g.a, name);
++        }
++        const pass_unoffered = if (comptime @hasField(@TypeOf(g.srv.*), "config")) g.srv.config.pass_unoffered_tools else false;
+         const typer = try g.a.create(Typer);
+-        typer.* = .{ .a = g.a, .schemas = try tool_params.schemas(g.a, g.tools) };
++        typer.* = .{ .a = g.a, .schemas = try tool_params.schemas(g.a, g.tools), .offered_names = names.items };
+         return .{
+             .parser = stream.StreamParser.init(g.srv.gpa, .{
+                 .stop_sequences = g.stops.strings,
+@@ -93,6 +105,8 @@ pub const Stream = struct {
+             },
+             .output = g.sink.?,
+             .tools = g.tools,
++            .offered_names = names.items,
++            .pass_unoffered = pass_unoffered,
+             .chunk = .init(g.srv.gpa),
+         };
+     }
+@@ -108,13 +122,19 @@ pub const Stream = struct {
  
      fn event(ctx: *anyopaque, e: stream.StreamEvent) stream.Sink.Error!void {
          const s: *Stream = @ptrCast(@alignCast(ctx));
 +        var canonical_name: ?[]const u8 = null;
          if (e == .tool_call_start) {
 -            var known = false;
-             for (s.tools) |tool| {
-                 const f = tool.get("function") orelse tool;
+-            for (s.tools) |tool| {
+-                const f = tool.get("function") orelse tool;
 -                if (std.mem.eql(u8, f.strField("name") orelse "", e.tool_call_start.name)) known = true;
-+                const offered = f.strField("name") orelse "";
-+                if (std.ascii.eqlIgnoreCase(offered, e.tool_call_start.name)) {
-+                    canonical_name = offered;
-+                    break;
++            const written = reply_text.pyStrip(e.tool_call_start.name);
++            if (tool_parse.resolveOfferedSlice(s.offered_names, written)) |offered| {
++                canonical_name = offered;
++                if (!std.ascii.eqlIgnoreCase(written, offered)) {
++                    log.line("info: resolved tool call name '{s}' -> '{s}'", .{ written, offered });
 +                }
++            } else if (s.pass_unoffered and tool_parse.plausibleToolName(written)) {
++                canonical_name = written;
++                log.line("warning: passed through unoffered tool call '{s}' to client", .{written});
              }
 -            if (!known or e.tool_call_start.index >= 128) s.refused = true;
 +            if (canonical_name == null or e.tool_call_start.index >= 128) s.refused = true;
              s.argument_started = false;
          }
          if (s.refused) return;
-@@ -142,7 +146,7 @@ pub const Stream = struct {
+@@ -142,7 +162,7 @@ pub const Stream = struct {
          try s.held.append(a, switch (e) {
              .thinking_delta => |b| .{ .thinking_delta = try a.dupe(u8, b) },
              .text_delta => |b| .{ .text_delta = try a.dupe(u8, b) },
@@ -6396,6 +6671,24 @@ index 489565f3c..e3db04ad1 100644
              .tool_call_args_delta => |d| .{ .tool_call_args_delta = .{ .index = d.index, .bytes = try a.dupe(u8, d.bytes) } },
              else => e,
          });
+@@ -205,6 +225,7 @@ pub const Stream = struct {
+ const Typer = struct {
+     a: std.mem.Allocator,
+     schemas: tool_params.Schemas,
++    offered_names: []const []const u8,
+     /// The schema of the value `typed` accepted last; the parser encodes that value before it opens another.
+     current: tool_params.Schema = undefined,
+ 
+@@ -215,7 +236,8 @@ const Typer = struct {
+     /// Held only where `decode` may read the text as another type; the normalize opt-in needs no more.
+     fn typed(ctx: *anyopaque, name: []const u8, key: []const u8) error{OutOfMemory}!bool {
+         const t: *Typer = @ptrCast(@alignCast(ctx));
+-        t.current = try tool_params.schemaOf(&t.schemas, name, key, t.a);
++        const resolved = tool_parse.resolveOfferedSlice(t.offered_names, name) orelse name;
++        t.current = try tool_params.schemaOf(&t.schemas, resolved, key, t.a);
+         return tool_params.schemaTakesJson(t.a, t.current);
+     }
+ 
 diff --git a/zig/src/server/tool_json_close.zig b/zig/src/server/tool_json_close.zig
 index 4a3ca9b80..3154bbcc9 100644
 --- a/zig/src/server/tool_json_close.zig
@@ -6715,18 +7008,319 @@ index 4a3ca9b80..3154bbcc9 100644
  };
  
 diff --git a/zig/src/server/tool_parse.zig b/zig/src/server/tool_parse.zig
-index 661b78dd7..8ac51c146 100644
+index 661b78dd7..5bbd22656 100644
 --- a/zig/src/server/tool_parse.zig
 +++ b/zig/src/server/tool_parse.zig
-@@ -161,6 +161,7 @@ fn parseMode(a: Allocator, text: []const u8, tools: []const Value, max_calls: ?u
+@@ -25,14 +25,29 @@ const Error = tool_dsml.Error;
+ const Call = tool_dsml.Call;
+ pub const Envelope = struct { start: usize, end: usize, payload: []const u8, complete: bool = true };
+ 
++pub const Options = struct {
++    allow_bare: bool = true,
++    pass_unoffered: bool = false,
++};
++
++pub const ResolvedAlias = struct {
++    written: []const u8,
++    offered: []const u8,
++};
++
+ pub const Parsed = struct {
+     content: []const u8,
+     calls: ?[]Value,
+     rejected_envelopes: usize = 0,
+     kept_unoffered: usize = 0,
+     kept_malformed: usize = 0,
++    passed_unoffered: usize = 0,
+     /// The names the model wrote for kept calls that named an unoffered tool: eight at most, 64 bytes each.
+     unoffered_names: []const []const u8 = &.{},
++    /// Names passed through via TF_PASS_UNOFFERED_TOOLS=1: eight at most, 64 bytes each.
++    passed_unoffered_names: []const []const u8 = &.{},
++    /// Hashed MCP names unambiguously resolved to an offered tool: eight at most.
++    resolved_aliases: []const ResolvedAlias = &.{},
+ };
+ 
+ fn findCI(hay: []const u8, needle: []const u8, from: usize) ?usize {
+@@ -120,32 +135,36 @@ pub fn envelopes(a: Allocator, text: []const u8) Allocator.Error![]Envelope {
+ 
+ /// ``parse_tool_calls_from_content``: the reply's content and its calls (null when it makes none).
+ pub fn parse(a: Allocator, text: []const u8, tools: []const Value, max_calls: ?usize) Allocator.Error!Parsed {
+-    return parseMode(a, text, tools, max_calls, true);
++    return parseWithOptions(a, text, tools, max_calls, .{});
+ }
+ /// Envelope-only parse for prefixes preceding a cut envelope: bare JSON prose stays content.
+ pub fn parseEnvelopes(a: Allocator, text: []const u8, tools: []const Value, max_calls: ?usize) Allocator.Error!Parsed {
+-    return parseMode(a, text, tools, max_calls, false);
++    return parseWithOptions(a, text, tools, max_calls, .{ .allow_bare = false });
+ }
+-fn parseMode(a: Allocator, text: []const u8, tools: []const Value, max_calls: ?usize, allow_bare: bool) Allocator.Error!Parsed {
++pub fn parseWithOptions(a: Allocator, text: []const u8, tools: []const Value, max_calls: ?usize, opts: Options) Allocator.Error!Parsed {
+     if (tools.len == 0) return .{ .content = text, .calls = null };
+     var known: std.StringArrayHashMapUnmanaged([]const u8) = .empty;
+     for (tools) |tool| {
+         const name = try tool_specs.toolName(a, tool);
+         try known.put(a, try std.ascii.allocLowerString(a, name), name);
+     }
++    const offered_names = known.values();
+     const custom = try tool_custom.names(a, tools);
+     const functions = try tool_custom.functions(a, tools);
+     const schemas = try tool_params.schemas(a, tools);
+-    if (allow_bare) if (try bareCalls(a, text, &known, max_calls, custom, functions, &schemas)) |calls| return .{ .content = "", .calls = calls };
++    if (opts.allow_bare) if (try bareCalls(a, text, &known, max_calls, custom, functions, &schemas)) |calls| return .{ .content = "", .calls = calls };
+     const envs = try envelopes(a, text);
+     if (envs.len == 0) return .{ .content = text, .calls = null };
+     var calls: std.ArrayList(Value) = .empty;
+     var residue: std.ArrayList(u8) = .empty;
+     var kept_names: std.ArrayList([]const u8) = .empty;
++    var passed_names: std.ArrayList([]const u8) = .empty;
++    var resolved_aliases: std.ArrayList(ResolvedAlias) = .empty;
+     var cursor: usize = 0;
+     var rejected: usize = 0;
+     var kept_unoffered: usize = 0;
+     var kept_malformed: usize = 0;
++    var passed_unoffered: usize = 0;
+     next_envelope: for (envs) |env| {
+         try residue.appendSlice(a, text[cursor..env.start]);
+         cursor = env.end;
+@@ -161,7 +180,8 @@ fn parseMode(a: Allocator, text: []const u8, tools: []const Value, max_calls: ?u
                      error.Invalid => null,
                  };
              }
-+            if (try functionBlocks(a, env.payload, &schemas, max_calls != null)) |fns| break :blk fns;
-             const one = payload(a, env.payload, &schemas, max_calls != null, custom, functions) catch |e| switch (e) {
+-            const one = payload(a, env.payload, &schemas, max_calls != null, custom, functions) catch |e| switch (e) {
++            if (try functionBlocks(a, env.payload, &schemas, offered_names, max_calls != null)) |fns| break :blk fns;
++            const one = payload(a, env.payload, &schemas, offered_names, max_calls != null, custom, functions) catch |e| switch (e) {
                  error.OutOfMemory => return error.OutOfMemory,
                  error.Invalid => break :blk null,
-@@ -386,63 +387,91 @@ fn payload(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas
+             };
+@@ -178,8 +198,9 @@ fn parseMode(a: Allocator, text: []const u8, tools: []const Value, max_calls: ?u
+             var unoffered = false;
+             var malformed_custom = false;
+             for (list) |c| {
+-                const offered = try callName(a, c, &known);
++                const offered = resolveOfferedSlice(offered_names, c.name);
+                 if (offered == null) {
++                    if (opts.pass_unoffered and plausibleToolName(c.name)) continue;
+                     unoffered = true;
+                     try keepName(a, &kept_names, strip(c.name));
+                 } else if (tool_custom.isCustom(custom, offered.?) and c.arguments != .string and !tool_custom.isCustom(functions, offered.?)) malformed_custom = true;
+@@ -200,7 +221,15 @@ fn parseMode(a: Allocator, text: []const u8, tools: []const Value, max_calls: ?u
+                 kept_malformed += 1;
+                 continue :next_envelope;
+             }
+-            const name = (try callName(a, c, &known)).?;
++            const written = strip(c.name);
++            const name = if (resolveOfferedSlice(offered_names, written)) |offered| blk: {
++                if (!std.ascii.eqlIgnoreCase(written, offered)) try keepAlias(a, &resolved_aliases, written, offered);
++                break :blk offered;
++            } else blk: {
++                passed_unoffered += 1;
++                try keepName(a, &passed_names, written);
++                break :blk written;
++            };
+             try calls.append(a, try tool_custom.openaiCall(a, name, try tool_params.normalizeArguments(a, &schemas, name, c.arguments), custom));
+         }
+     }
+@@ -211,10 +240,19 @@ fn parseMode(a: Allocator, text: []const u8, tools: []const Value, max_calls: ?u
+         .rejected_envelopes = rejected,
+         .kept_unoffered = kept_unoffered,
+         .kept_malformed = kept_malformed,
++        .passed_unoffered = passed_unoffered,
+         .unoffered_names = kept_names.items,
++        .passed_unoffered_names = passed_names.items,
++        .resolved_aliases = resolved_aliases.items,
+     };
+ }
+ 
++fn keepAlias(a: Allocator, aliases: *std.ArrayList(ResolvedAlias), written: []const u8, offered: []const u8) Allocator.Error!void {
++    if (written.len == 0 or aliases.items.len >= 8) return;
++    for (aliases.items) |item| if (std.mem.eql(u8, item.written, written) and std.mem.eql(u8, item.offered, offered)) return;
++    try aliases.append(a, .{ .written = written, .offered = offered });
++}
++
+ /// Keeps one unoffered name as the model wrote it: once, eight names at most, 64 UTF-8 bytes each.
+ fn keepName(a: Allocator, names: *std.ArrayList([]const u8), raw: []const u8) Allocator.Error!void {
+     var end = @min(raw.len, 64);
+@@ -227,12 +265,16 @@ fn keepName(a: Allocator, names: *std.ArrayList([]const u8), raw: []const u8) Al
+ 
+ /// What closes the call ``text`` ends inside (the model's end token came before its ``
+ pub fn closeCall(a: Allocator, text: []const u8, tools: []const Value) Allocator.Error![]const u8 {
++    return closeCallWithOptions(a, text, tools, false);
++}
++
++pub fn closeCallWithOptions(a: Allocator, text: []const u8, tools: []const Value, pass_unoffered: bool) Allocator.Error![]const u8 {
+     const start = openCall(text) orelse return "";
+     const block = text[start + 11 ..];
+     const tail = try argumentsClose(a, strip(block));
+     const closed = try std.mem.concat(a, u8, &.{ "<tool_call>", block, tail, "</tool_call>" });
+-    // the strict reading: one whole call to an offered tool, nothing but its markup
+-    if ((try parse(a, closed, tools, 1)).calls == null) return "";
++    // the strict reading: one whole call to an offered (or opt-in unoffered) tool, nothing but its markup
++    if ((try parseWithOptions(a, closed, tools, 1, .{ .pass_unoffered = pass_unoffered })).calls == null) return "";
+     return std.mem.concat(a, u8, &.{ tail, "</tool_call>" });
+ }
+ 
+@@ -281,10 +323,110 @@ fn argumentsClose(a: Allocator, body: []const u8) Allocator.Error![]const u8 {
+     return closed[body.len..];
+ }
+ 
+-/// The offered tool's spelling, or null when the request did not declare that name.
+-fn callName(a: Allocator, c: Call, known: *const std.StringArrayHashMapUnmanaged([]const u8)) Allocator.Error!?[]const u8 {
+-    const name = strip(c.name);
+-    return if (known.get(try std.ascii.allocLowerString(a, name))) |offered| offered else null;
++/// Whether `raw` looks like a tool identifier (used when `TF_PASS_UNOFFERED_TOOLS=1` passes unknown names to the client).
++pub fn plausibleToolName(raw: []const u8) bool {
++    const name = strip(raw);
++    if (name.len == 0 or name.len > 128) return false;
++    if (!(std.ascii.isAlphabetic(name[0]) or name[0] == '_' or name[0] >= 0x80)) return false;
++    for (name[1..]) |b| {
++        if (!(std.ascii.isAlphanumeric(b) or b == '_' or b == '.' or b == '-' or b == ':' or b == '/' or b >= 0x80)) return false;
++    }
++    return true;
++}
++
++fn allHex(s: []const u8) bool {
++    if (s.len == 0) return false;
++    for (s) |b| if (!std.ascii.isHex(b)) return false;
++    return true;
++}
++
++const McpOffered = struct {
++    server: []const u8,
++    leaf: []const u8,
++    base: ?[]const u8,
++};
++
++fn parseMcpOffered(offered: []const u8) ?McpOffered {
++    if (!std.ascii.startsWithIgnoreCase(offered, "mcp__")) return null;
++    const tail = offered[5..];
++    const sep = std.mem.indexOf(u8, tail, "__") orelse return null;
++    const server = tail[0..sep];
++    const leaf = tail[sep + 2 ..];
++    if (server.len == 0 or leaf.len == 0) return null;
++    var base: ?[]const u8 = null;
++    if (std.mem.lastIndexOfScalar(u8, server, '_')) |us| {
++        if (us > 0) {
++            const suffix = server[us + 1 ..];
++            if (suffix.len >= 6 and suffix.len <= 16 and allHex(suffix)) base = server[0..us];
++        }
++    }
++    return .{ .server = server, .leaf = leaf, .base = base };
++}
++
++fn eqlServerLeaf(w_rest: []const u8, server: []const u8, sep: []const u8, leaf: []const u8) bool {
++    if (w_rest.len != server.len + sep.len + leaf.len) return false;
++    return std.ascii.eqlIgnoreCase(w_rest[0..server.len], server) and
++        std.mem.eql(u8, w_rest[server.len .. server.len + sep.len], sep) and
++        std.ascii.eqlIgnoreCase(w_rest[server.len + sep.len ..], leaf);
++}
++
++fn matchesHashedFamily(w_rest: []const u8, base: []const u8, leaf: []const u8) bool {
++    if (w_rest.len <= base.len + 1) return false;
++    if (!std.ascii.startsWithIgnoreCase(w_rest, base) or w_rest[base.len] != '_') return false;
++    const after = w_rest[base.len + 1 ..];
++    if (after.len > leaf.len + 2 and std.ascii.endsWithIgnoreCase(after, leaf)) {
++        const mid_end = after.len - leaf.len;
++        if (after[mid_end - 1] == '_' and after[mid_end - 2] == '_') {
++            const sub = after[0 .. mid_end - 2];
++            if (sub.len > 0 and sub[0] != '_' and sub[sub.len - 1] != '_') return true;
++        }
++    }
++    if (after.len > leaf.len + 1 and std.ascii.endsWithIgnoreCase(after, leaf)) {
++        const mid_end = after.len - leaf.len;
++        if (after[mid_end - 1] == '_') {
++            const sub = after[0 .. mid_end - 1];
++            if (sub.len > 0 and std.mem.indexOfScalar(u8, sub, '_') == null) return true;
++        }
++    }
++    return false;
++}
++
++/// Resolve `raw_written` against `offered_list`: exact case-insensitive match first, then unique hashed-MCP alias.
++pub fn resolveOfferedSlice(offered_list: []const []const u8, raw_written: []const u8) ?[]const u8 {
++    const written = strip(raw_written);
++    if (written.len == 0) return null;
++    for (offered_list) |offered| {
++        if (std.ascii.eqlIgnoreCase(offered, written)) return offered;
++    }
++    if (!std.ascii.startsWithIgnoreCase(written, "mcp__")) return null;
++    const w_rest = written[5..];
++    if (w_rest.len == 0) return null;
++
++    var tier1_match: ?[]const u8 = null;
++    var tier1_count: usize = 0;
++    for (offered_list) |offered| {
++        const m = parseMcpOffered(offered) orelse continue;
++        const hit = (if (m.base) |b| eqlServerLeaf(w_rest, b, "__", m.leaf) or eqlServerLeaf(w_rest, b, "_", m.leaf) else false) or
++            eqlServerLeaf(w_rest, m.server, "_", m.leaf);
++        if (hit) {
++            tier1_match = offered;
++            tier1_count += 1;
++        }
++    }
++    if (tier1_count == 1) return tier1_match;
++    if (tier1_count > 1) return null;
++
++    var tier2_match: ?[]const u8 = null;
++    var tier2_count: usize = 0;
++    for (offered_list) |offered| {
++        const m = parseMcpOffered(offered) orelse continue;
++        const base = m.base orelse continue;
++        if (matchesHashedFamily(w_rest, base, m.leaf)) {
++            tier2_match = offered;
++            tier2_count += 1;
++        }
++    }
++    return if (tier2_count == 1) tier2_match else null;
+ }
+ 
+ fn bareCalls(a: Allocator, text: []const u8, known: *const std.StringArrayHashMapUnmanaged([]const u8), max_calls: ?usize, custom: []const []const u8, functions: []const []const u8, schemas: *const tool_params.Schemas) Allocator.Error!?[]Value {
+@@ -301,7 +443,7 @@ fn bareCalls(a: Allocator, text: []const u8, known: *const std.StringArrayHashMa
+         if (max_calls) |m| if (calls.items.len >= m) break;
+         if (item != .object) return null;
+         const doc = try json.stringify(a, item, .{ .ascii = false });
+-        const parsed = payload(a, doc, null, max_calls != null, custom, functions) catch |e| switch (e) {
++        const parsed = payload(a, doc, null, known.values(), max_calls != null, custom, functions) catch |e| switch (e) {
+             error.OutOfMemory => return error.OutOfMemory,
+             error.Invalid => {
+                 if (max_calls == null) return null; // JSON that is not a call (a structured answer) is the reply's content
+@@ -310,7 +452,7 @@ fn bareCalls(a: Allocator, text: []const u8, known: *const std.StringArrayHashMa
+         };
+         const c = parsed orelse return null;
+         // bare JSON naming a tool the request did not offer is a structured answer, the reply's content
+-        const name = known.get(try std.ascii.allocLowerString(a, c.name)) orelse return null;
++        const name = resolveOfferedSlice(known.values(), c.name) orelse return null;
+         if (!tool_params.finiteDecoded(c.arguments)) {
+             if (max_calls == null) return null;
+             continue;
+@@ -335,7 +477,7 @@ fn stripFence(text: []const u8) []const u8 {
+ }
+ 
+ /// ``_parse_tool_call_payload``: one call from a block; null when it is not one, Invalid where Python raises.
+-fn payload(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas, complete: bool, custom: []const []const u8, functions: []const []const u8) Error!?Call {
++fn payload(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas, offered_names: []const []const u8, complete: bool, custom: []const []const u8, functions: []const []const u8) Error!?Call {
+     if (std.mem.startsWith(u8, block, "call:") or std.mem.startsWith(u8, block, ":")) {
+         if (try gemmaCall(a, block)) |c| return c;
+     }
+@@ -348,7 +490,7 @@ fn payload(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas
+     if (decoded) |v| {
+         if (v == .array) {
+             for (v.array) |item| {
+-                if (try payload(a, try json.stringify(a, item, .{ .ascii = false }), null, complete, custom, functions)) |c| return c;
++                if (try payload(a, try json.stringify(a, item, .{ .ascii = false }), null, offered_names, complete, custom, functions)) |c| return c;
+             }
+             return null;
+         }
+@@ -378,71 +520,100 @@ fn payload(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas
+             return .{ .name = name, .arguments = object };
+         }
+     }
+-    if (try functionBlock(a, block, schemas, complete)) |c| return c;
++    if (try functionBlock(a, block, schemas, offered_names, complete)) |c| return c;
+     if (decoded == null) {
+         const lead = std.mem.trimStart(u8, block, " \t\r\n\x0b\x0c");
+-        if (lead.len == 0 or (lead[0] != '{' and lead[0] != '[' and lead[0] != '<')) return glmCall(a, block, schemas, complete);
++        if (lead.len == 0 or (lead[0] != '{' and lead[0] != '[' and lead[0] != '<')) return glmCall(a, block, schemas, offered_names, complete);
+     }
      return null;
  }
  
@@ -6746,7 +7340,7 @@ index 661b78dd7..8ac51c146 100644
 +}
 +
 +/// One or more ``<function=NAME> <parameter=K>V</parameter> </function>`` blocks inside one envelope.
-+fn functionBlocks(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas, complete: bool) Allocator.Error!?[]Call {
++fn functionBlocks(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas, offered_names: []const []const u8, complete: bool) Allocator.Error!?[]Call {
      var i: usize = 0;
      while (i < block.len and space(block[i])) i += 1;
      if (!std.ascii.startsWithIgnoreCase(block[i..], "<function=")) return null;
@@ -6817,9 +7411,10 @@ index 661b78dd7..8ac51c146 100644
 +        if (!closed_fn and (had_residue or params.items.len == 0)) return null;
 +        if (complete and had_residue) return null;
 +        const arguments = try json.newObject(a);
++        const schema_name = resolveOfferedSlice(offered_names, fn_tag.name) orelse fn_tag.name;
 +        for (params.items) |p| {
 +            const key = strip(p.key);
-+            const schema: tool_params.Schema = if (schemas) |s| try tool_params.schemaOf(s, fn_tag.name, key, a) else try tool_params.emptySchema(a);
++            const schema: tool_params.Schema = if (schemas) |s| try tool_params.schemaOf(s, schema_name, key, a) else try tool_params.emptySchema(a);
 +            try arguments.put(a, key, try tool_params.decode(a, p.value, schema, true));
 +        }
 +        try list.append(a, .{ .name = fn_tag.name, .arguments = .{ .object = arguments } });
@@ -6857,8 +7452,8 @@ index 661b78dd7..8ac51c146 100644
 -    try residue.appendSlice(a, body[kept..]);
 -    return .{ .items = items.items, .residue = residue.items };
 +/// ``<function=NAME> <parameter=K>V</parameter> </function>`` (Qwen3-Coder's XML).
-+fn functionBlock(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas, complete: bool) Error!?Call {
-+    const fns = try functionBlocks(a, block, schemas, complete) orelse return null;
++fn functionBlock(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas, offered_names: []const []const u8, complete: bool) Error!?Call {
++    const fns = try functionBlocks(a, block, schemas, offered_names, complete) orelse return null;
 +    return if (fns.len == 1) fns[0] else null;
  }
  
@@ -6867,6 +7462,27 @@ index 661b78dd7..8ac51c146 100644
  const GlmTag = enum { key_open, key_close, value_open, value_close };
  const glm_tags = [_]struct { GlmTag, []const u8 }{ .{ .key_open, "<arg_key>" }, .{ .key_close, "</arg_key>" }, .{ .value_open, "<arg_value>" }, .{ .value_close, "</arg_value>" } };
  
+@@ -483,7 +654,7 @@ pub fn repairGlmKeys(a: Allocator, block: []const u8) Allocator.Error![]const u8
+ }
+ 
+ /// GLM's ``NAME<arg_key>K</arg_key><arg_value>V</arg_value>...``, values decoded as Qwen's (without Python spellings).
+-fn glmCall(a: Allocator, written: []const u8, schemas: ?*const tool_params.Schemas, complete: bool) Error!?Call {
++fn glmCall(a: Allocator, written: []const u8, schemas: ?*const tool_params.Schemas, offered_names: []const []const u8, complete: bool) Error!?Call {
+     const block = try repairGlmKeys(a, written);
+     const cut = std.mem.indexOf(u8, block, "<arg_key>") orelse block.len;
+     const name = strip(block[0..cut]);
+@@ -512,9 +683,10 @@ fn glmCall(a: Allocator, written: []const u8, schemas: ?*const tool_params.Schem
+     try residue.appendSlice(a, rest[kept..]);
+     if (complete and !allSpace(residue.items)) return null;
+     const arguments = try json.newObject(a);
++    const schema_name = resolveOfferedSlice(offered_names, name) orelse name;
+     for (pairs.items) |p| {
+         const key = strip(p.key);
+-        const schema: tool_params.Schema = if (schemas) |s| try tool_params.schemaOf(s, name, key, a) else try tool_params.emptySchema(a);
++        const schema: tool_params.Schema = if (schemas) |s| try tool_params.schemaOf(s, schema_name, key, a) else try tool_params.emptySchema(a);
+         try arguments.put(a, key, try tool_params.decode(a, p.value, schema, false));
+     }
+     return .{ .name = name, .arguments = .{ .object = arguments } };
 diff --git a/zig/src/server/tool_parse_bounds.zig b/zig/src/server/tool_parse_bounds.zig
 index 3505759a0..51ecbe0e4 100644
 --- a/zig/src/server/tool_parse_bounds.zig
@@ -6916,10 +7532,10 @@ index 3505759a0..51ecbe0e4 100644
              code.jumpTo(at);
              continue;
 diff --git a/zig/src/server/tool_span_close_test.zig b/zig/src/server/tool_span_close_test.zig
-index 15197b687..b2bebc31b 100644
+index 15197b687..e79a5fec3 100644
 --- a/zig/src/server/tool_span_close_test.zig
 +++ b/zig/src/server/tool_span_close_test.zig
-@@ -231,3 +231,69 @@ test "a long XML parameter name fed a byte at a time is read in linear time" {
+@@ -231,3 +231,183 @@ test "a long XML parameter name fed a byte at a time is read in linear time" {
      const f = try @import("linear_time.zig").fastest(5, &named, Named.run);
      try t.expect(f.work[1] < 16 * f.work[0]);
  }
@@ -6989,11 +7605,134 @@ index 15197b687..b2bebc31b 100644
 +        }
 +    }
 +}
++
++test "hashed MCP aliases resolve unambiguously, reject ambiguous or false suffix matches, and stream with resolved schema" {
++    var arena: std.heap.ArenaAllocator = .init(t.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const mcp_tools_json =
++        \\[{"type":"function","function":{"name":"tool_search","parameters":{"type":"object","properties":{"query":{"type":"string"}}}}},
++        \\ {"type":"function","function":{"name":"mcp__demo_a1b2c3d4__tool_search","parameters":{"type":"object","properties":{"query":{"type":"array","items":{"type":"string"}}}}}},
++        \\ {"type":"function","function":{"name":"mcp__demo_e5f60718__list_tabs","parameters":{"type":"object","properties":{}}}},
++        \\ {"type":"function","function":{"name":"mcp__demo_a1b2c3d4__status","parameters":{"type":"object","properties":{}}}},
++        \\ {"type":"function","function":{"name":"mcp__demo_e5f60718__status","parameters":{"type":"object","properties":{}}}}]
++    ;
++    const mcp_tools = (try json.parse(a, mcp_tools_json)).ok.array;
++    const mcp_names = [_][]const u8{
++        "tool_search",
++        "mcp__demo_a1b2c3d4__tool_search",
++        "mcp__demo_e5f60718__list_tabs",
++        "mcp__demo_a1b2c3d4__status",
++        "mcp__demo_e5f60718__status",
++    };
++
++    // Exact match wins over hashed tool with same leaf.
++    try t.expectEqualStrings("tool_search", tool_parse.resolveOfferedSlice(&mcp_names, "tool_search").?);
++    // Tier 1: dropped 8-hex hash with single or double underscore.
++    try t.expectEqualStrings("mcp__demo_a1b2c3d4__tool_search", tool_parse.resolveOfferedSlice(&mcp_names, "mcp__demo_tool_search").?);
++    try t.expectEqualStrings("mcp__demo_a1b2c3d4__tool_search", tool_parse.resolveOfferedSlice(&mcp_names, "mcp__demo__tool_search").?);
++    // Tier 2: human sub-namespace in hashed MCP family.
++    try t.expectEqualStrings("mcp__demo_e5f60718__list_tabs", tool_parse.resolveOfferedSlice(&mcp_names, "mcp__demo_browser_list_tabs").?);
++    try t.expectEqualStrings("mcp__demo_e5f60718__list_tabs", tool_parse.resolveOfferedSlice(&mcp_names, "mcp__demo_browser__list_tabs").?);
++    // Ambiguous across two hashed servers: never guesses.
++    try t.expect(tool_parse.resolveOfferedSlice(&mcp_names, "mcp__demo_status") == null);
++    try t.expect(tool_parse.resolveOfferedSlice(&mcp_names, "mcp__demo_browser_status") == null);
++    // Multi-word prefix does not falsely match shorter leaf `tabs`.
++    const tabs_only = [_][]const u8{"mcp__demo_e5f60718__tabs"};
++    try t.expect(tool_parse.resolveOfferedSlice(&tabs_only, "mcp__demo_browser_list_tabs") == null);
++
++    // Whole-reply + byte-by-byte stream parity, including typed array decoding via resolved schema.
++    const reply =
++        "<tool_call>\n<function=mcp__demo_tool_search>\n<parameter=query>\n[\"query_data select rows\", \"execute_data insert\"]\n</parameter>\n</function>\n</tool_call>\n" ++
++        "<tool_call>\n<function=mcp__demo_browser_list_tabs>\n</function>\n</tool_call>";
++    const want = [_][2][]const u8{
++        .{ "mcp__demo_a1b2c3d4__tool_search", "{\"query\":[\"query_data select rows\",\"execute_data insert\"]}" },
++        .{ "mcp__demo_e5f60718__list_tabs", "{}" },
++    };
++    const r = try tool_parse.parse(a, reply, mcp_tools, null);
++    try t.expectEqual(@as(usize, 0), r.rejected_envelopes);
++    try t.expectEqual(@as(usize, 2), r.resolved_aliases.len);
++    try expectCalls(&want, r.calls);
++    try t.expectEqualStrings("", r.content);
++
++    var s: Streamer = try .init(a, mcp_tools);
++    var deltas: std.ArrayList(Value) = .empty;
++    for (1..reply.len + 1) |i| try s.feed(reply[0..i], &deltas);
++    try s.finish(reply, &deltas);
++    var names: std.ArrayList([]const u8) = .empty;
++    var args: std.ArrayList(std.ArrayList(u8)) = .empty;
++    for (deltas.items) |d| {
++        const one = d.get("tool_calls").?.array[0];
++        const idx: usize = @intCast(one.get("index").?.int64().?);
++        const f = one.get("function").?;
++        if (idx == names.items.len) {
++            try names.append(a, f.strField("name").?);
++            try args.append(a, .empty);
++        }
++        try args.items[idx].appendSlice(a, f.strField("arguments").?);
++    }
++    try t.expectEqual(want.len, names.items.len);
++    for (want, names.items, args.items) |w, got_name, got_args| {
++        try t.expectEqualStrings(w[0], got_name);
++        try t.expectEqualStrings(w[1], got_args.items);
++    }
++}
++
++test "opt-in pass_unoffered emits plausible unknown envelopes whole and streamed while leaving bare JSON as content" {
++    var arena: std.heap.ArenaAllocator = .init(t.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const offered_tools = try tools(a);
++    const unknown = "<tool_call>\n<function=missing_tool>\n<parameter=q>\nhi\n</parameter>\n</function>\n</tool_call>";
++
++    // Default (pass_unoffered=false) keeps unoffered envelope as content.
++    const default_r = try tool_parse.parse(a, unknown, offered_tools, null);
++    try t.expect(default_r.calls == null);
++    try t.expectEqual(@as(usize, 1), default_r.kept_unoffered);
++    try t.expectEqualStrings(unknown, default_r.content);
++
++    // Opt-in (pass_unoffered=true) emits tool call and strips raw markup from content.
++    const passed_r = try tool_parse.parseWithOptions(a, unknown, offered_tools, null, .{ .pass_unoffered = true });
++    try t.expectEqual(@as(usize, 0), passed_r.rejected_envelopes);
++    try t.expectEqual(@as(usize, 1), passed_r.passed_unoffered);
++    try expectCalls(&.{.{ "missing_tool", "{\"q\":\"hi\"}" }}, passed_r.calls);
++    try t.expectEqualStrings("", passed_r.content);
++
++    // Streaming with pass_unoffered=true matches whole-reply output.
++    var s: Streamer = try .initWithOptions(a, offered_tools, true);
++    var deltas: std.ArrayList(Value) = .empty;
++    for (1..unknown.len + 1) |i| try s.feed(unknown[0..i], &deltas);
++    try s.finish(unknown, &deltas);
++    var got_name: []const u8 = "";
++    var got_args: std.ArrayList(u8) = .empty;
++    for (deltas.items) |d| {
++        const f = d.get("tool_calls").?.array[0].get("function").?;
++        if (f.strField("name")) |n| got_name = n;
++        try got_args.appendSlice(a, f.strField("arguments").?);
++    }
++    try t.expectEqualStrings("missing_tool", got_name);
++    try t.expectEqualStrings("{\"q\":\"hi\"}", got_args.items);
++
++    // Bare JSON prose for an unoffered name still stays content even with pass_unoffered=true.
++    const bare = "{\"name\":\"Alice\",\"arguments\":{\"age\":30}}";
++    const bare_r = try tool_parse.parseWithOptions(a, bare, offered_tools, null, .{ .pass_unoffered = true });
++    try t.expect(bare_r.calls == null);
++    try t.expectEqualStrings(bare, bare_r.content);
++}
 diff --git a/zig/src/server/tool_stream.zig b/zig/src/server/tool_stream.zig
-index e8511221a..38116f2b6 100644
+index e8511221a..9beb60e19 100644
 --- a/zig/src/server/tool_stream.zig
 +++ b/zig/src/server/tool_stream.zig
-@@ -40,7 +40,7 @@ pub const Streamer = struct {
+@@ -28,6 +28,8 @@ pub const Streamer = struct {
+     a: Allocator,
+     schemas: tool_params.Schemas,
+     known: std.StringHashMapUnmanaged([]const u8) = .empty,
++    offered_names: []const []const u8 = &.{},
++    pass_unoffered: bool = false,
+     current: []const u8 = "",
+     value_schema: tool_params.Schema = .{ .value = .null, .root = .null },
+     typed: bool = false,
+@@ -40,7 +42,7 @@ pub const Streamer = struct {
      held: usize = 0, // trailing value bytes retained in the reply
      streamed: bool = false,
      opening_scanned: usize = 0, // relative bytes of an incomplete XML name already examined
@@ -7002,7 +7741,44 @@ index e8511221a..38116f2b6 100644
      searched: usize = 0, // the answer is only ever extended, so prose already searched holds no opener
      tools: []const Value,
      dsml_start: ?usize = null,
-@@ -168,7 +168,7 @@ pub const Streamer = struct {
+@@ -58,15 +60,26 @@ pub const Streamer = struct {
+     cutting: bool = false,
+     deferred: bool = false,
+     pub fn init(a: Allocator, tools: []const Value) Allocator.Error!Streamer {
+-        var s: Streamer = .{ .a = a, .schemas = try tool_params.schemas(a, tools), .tools = tools };
++        return initWithOptions(a, tools, false);
++    }
++    pub fn initWithOptions(a: Allocator, tools: []const Value, pass_unoffered: bool) Allocator.Error!Streamer {
++        var s: Streamer = .{ .a = a, .schemas = try tool_params.schemas(a, tools), .tools = tools, .pass_unoffered = pass_unoffered };
++        var names: std.ArrayList([]const u8) = .empty;
+         for (tools) |tool| {
+             if (tool != .object) continue;
+             const name = try tool_specs.toolName(a, tool);
+             if (name.len == 0) continue;
+             try s.known.put(a, try std.ascii.allocLowerString(a, name), name);
++            try names.append(a, name);
+         }
++        s.offered_names = names.items;
+         return s;
+     }
++    fn resolveName(s: *const Streamer, raw: []const u8) ?[]const u8 {
++        if (tool_parse.resolveOfferedSlice(s.offered_names, raw)) |offered| return offered;
++        if (s.pass_unoffered and tool_parse.plausibleToolName(raw)) return reply_text.pyStrip(raw);
++        return null;
++    }
+     /// One arguments delta under the open call.
+     pub fn args(s: *Streamer, fragment: []const u8) Allocator.Error!Value {
+         const function = try json.newObject(s.a);
+@@ -132,7 +145,7 @@ pub const Streamer = struct {
+                         s.searched = s.pos;
+                         s.dsml_start = null;
+                         // prose naming the opener is text, as tool_parse reads it: a later block may be the call
+-                        if (read == .closed) if ((try tool_parse.parse(s.a, text[start..s.pos], s.tools, null)).calls) |calls| try s.emitCalls(calls, out);
++                        if (read == .closed) if ((try tool_parse.parseWithOptions(s.a, text[start..s.pos], s.tools, null, .{ .pass_unoffered = s.pass_unoffered })).calls) |calls| try s.emitCalls(calls, out);
+                     }
+                     s.code.jumpTo(s.pos);
+                     if (text.len < s.searched) s.searched = s.pos;
+@@ -168,7 +181,7 @@ pub const Streamer = struct {
                              s.searched = start;
                              return;
                          }
@@ -7011,7 +7787,17 @@ index e8511221a..38116f2b6 100644
                              s.buffered_start = start;
                              s.pos = start + "<tool_call>".len;
                              s.glm = .{ .base = s.pos, .scan = s.pos, .closer = .{ .at = s.pos } };
-@@ -221,7 +221,7 @@ pub const Streamer = struct {
+@@ -207,8 +220,7 @@ pub const Streamer = struct {
+                 },
+                 .call => {
+                     if (xml.opening(rest, "<function=", &s.opening_scanned)) |m| {
+-                        const lower = try std.ascii.allocLowerString(s.a, reply_text.pyStrip(m.name));
+-                        const name = s.known.get(lower) orelse {
++                        const name = s.resolveName(m.name) orelse {
+                             s.buffered_close = "</tool_call>";
+                             s.dsml_searched = s.pos;
+                             if (!s.giveUp()) return;
+@@ -221,7 +233,7 @@ pub const Streamer = struct {
                      }
                      const trimmed = reply_text.pyStrip(rest);
                      // GLM's header waits until its complete envelope passes the same parser as the final reply
@@ -7020,7 +7806,25 @@ index e8511221a..38116f2b6 100644
                          if (!try s.glmStep(text, out)) return;
                          continue;
                      }
-@@ -300,6 +300,13 @@ pub const Streamer = struct {
+@@ -256,7 +268,7 @@ pub const Streamer = struct {
+                     s.pos = end + tail.len;
+                     s.searched = s.pos;
+                     s.state = .outside;
+-                    const parsed = try tool_parse.parse(s.a, text[s.buffered_start..s.pos], s.tools, null);
++                    const parsed = try tool_parse.parseWithOptions(s.a, text[s.buffered_start..s.pos], s.tools, null, .{ .pass_unoffered = s.pass_unoffered });
+                     if (parsed.calls) |calls| try s.emitCalls(calls, out);
+                 },
+                 .minimax => {
+@@ -271,7 +283,7 @@ pub const Streamer = struct {
+                         s.code.jumpTo(s.pos);
+                         continue;
+                     }
+-                    const parsed = try tool_parse.parse(s.a, read.done.dsml, s.tools, null);
++                    const parsed = try tool_parse.parseWithOptions(s.a, read.done.dsml, s.tools, null, .{ .pass_unoffered = s.pass_unoffered });
+                     if (parsed.calls) |calls| try s.emitCalls(calls, out);
+                 },
+                 .function => {
+@@ -300,6 +312,13 @@ pub const Streamer = struct {
                          s.state = .closing;
                          continue;
                      }
@@ -7034,7 +7838,7 @@ index e8511221a..38116f2b6 100644
                      if (xml.moreTag(between, s.opening_scanned != 0)) return;
                      // the parser rejects this envelope: its rest is text, and the next call can still stream
                      if (s.args_open) {
-@@ -311,13 +318,13 @@ pub const Streamer = struct {
+@@ -311,13 +330,13 @@ pub const Streamer = struct {
                  },
                  .value => {
                      const tail = "</parameter>";
@@ -7051,7 +7855,7 @@ index e8511221a..38116f2b6 100644
                      const chunk = if (end) |e| rest[0..e] else rest[0..open_len];
                      const held_from = s.pos - s.held;
                      s.pos += chunk.len;
-@@ -367,7 +374,13 @@ pub const Streamer = struct {
+@@ -367,7 +386,13 @@ pub const Streamer = struct {
                      }
                      var i: usize = 0;
                      while (i < rest.len and space(rest[i])) i += 1;
@@ -7066,6 +7870,66 @@ index e8511221a..38116f2b6 100644
                      s.state = .outside;
                  },
                  .abort => return,
+@@ -407,7 +432,7 @@ pub const Streamer = struct {
+     fn glmStep(s: *Streamer, text: []const u8, out: *std.ArrayList(Value)) Allocator.Error!bool {
+         if (!s.cutting and tool_glm_stream.candidate(s.glm, text)) {
+             const end = tool_glm_stream.complete(&s.glm, text, s.finished) orelse return s.textAtEnd();
+-            const parsed = try tool_parse.parse(s.a, text[s.buffered_start..end], s.tools, null);
++            const parsed = try tool_parse.parseWithOptions(s.a, text[s.buffered_start..end], s.tools, null, .{ .pass_unoffered = s.pass_unoffered });
+             if (parsed.calls != null) {
+                 const before = out.items.len;
+                 const index = s.index;
+@@ -458,8 +483,8 @@ pub const Streamer = struct {
+ 
+     /// Only calls not already committed: the unchanged whole-reply cut policy wins when the token cap ends it.
+     fn deferredCalls(s: *Streamer, text: []const u8, out: *std.ArrayList(Value), cut: bool) Allocator.Error!void {
+-        const parsed = try tool_parse.parse(s.a, text, s.tools, null);
+-        const calls = if (cut) (try cutCalls(s.a, text, s.tools)) orelse parsed.calls else parsed.calls;
++        const parsed = try tool_parse.parseWithOptions(s.a, text, s.tools, null, .{ .pass_unoffered = s.pass_unoffered });
++        const calls = if (cut) (try cutCallsWithOptions(s.a, text, s.tools, s.pass_unoffered)) orelse parsed.calls else parsed.calls;
+         const sent: usize = @intCast(s.index + 1);
+         if (calls) |list| if (list.len > sent) try s.emitCalls(list[sent..], out);
+         s.deferred = false;
+@@ -526,8 +551,12 @@ pub const Streamer = struct {
+ 
+ /// ``reply_text.cutProse`` that keeps a closed envelope the tools reject, as finished prose does.
+ pub fn cutProse(a: Allocator, content: []const u8, tools: []const Value) Allocator.Error![]const u8 {
++    return cutProseWithOptions(a, content, tools, false);
++}
++
++pub fn cutProseWithOptions(a: Allocator, content: []const u8, tools: []const Value, pass_unoffered: bool) Allocator.Error![]const u8 {
+     const start = tool_parse.openCall(content) orelse return reply_text.cutProse(a, content);
+-    const kept = reply_text.pyStrip((try tool_parse.parseEnvelopes(a, content[0..start], tools, null)).content);
++    const kept = reply_text.pyStrip((try tool_parse.parseWithOptions(a, content[0..start], tools, null, .{ .allow_bare = false, .pass_unoffered = pass_unoffered })).content);
+     if (kept.len == 0) return "";
+     const body = reply_text.pyStrip(content[0..start]);
+     return std.mem.concat(a, u8, &.{ content[0 .. @intFromPtr(body.ptr) - @intFromPtr(content.ptr)], kept });
+@@ -535,14 +564,22 @@ pub fn cutProse(a: Allocator, content: []const u8, tools: []const Value) Allocat
+ 
+ /// Streamed reply final prose: schema-aware ``cutProse`` for a cut call, else ``finishedProse``.
+ pub fn endProse(a: Allocator, content: []const u8, text: []const u8, tools: []const Value, reason: []const u8, single: bool) Allocator.Error![]const u8 {
++    return endProseWithOptions(a, content, text, tools, reason, single, false);
++}
++
++pub fn endProseWithOptions(a: Allocator, content: []const u8, text: []const u8, tools: []const Value, reason: []const u8, single: bool, pass_unoffered: bool) Allocator.Error![]const u8 {
+     if (single) return reply_text.pyRstrip(try reply_text.finishedProse(a, content));
+-    const cut = std.mem.eql(u8, reason, "length") and (try cutCalls(a, text, tools)) != null;
+-    return if (cut) cutProse(a, content, tools) else reply_text.finishedProse(a, content);
++    const cut = std.mem.eql(u8, reason, "length") and (try cutCallsWithOptions(a, text, tools, pass_unoffered)) != null;
++    return if (cut) cutProseWithOptions(a, content, tools, pass_unoffered) else reply_text.finishedProse(a, content);
+ }
+ 
+ /// A reply max_tokens cut inside a call: the calls its stream sent, the cut one included; null when none was left open.
+ pub fn cutCalls(a: Allocator, text: []const u8, tools: []const Value) Allocator.Error!?[]Value {
+-    var s: Streamer = try .init(a, tools);
++    return cutCallsWithOptions(a, text, tools, false);
++}
++
++pub fn cutCallsWithOptions(a: Allocator, text: []const u8, tools: []const Value, pass_unoffered: bool) Allocator.Error!?[]Value {
++    var s: Streamer = try .initWithOptions(a, tools, pass_unoffered);
+     var deltas: std.ArrayList(Value) = .empty;
+     try s.finishCut(text, &deltas);
+     // Canonical JSON recovery reparses earlier calls and preserves null refusal.
 diff --git a/zig/src/server/tool_xml_stream.zig b/zig/src/server/tool_xml_stream.zig
 index ca45a2d57..677c6b91d 100644
 --- a/zig/src/server/tool_xml_stream.zig

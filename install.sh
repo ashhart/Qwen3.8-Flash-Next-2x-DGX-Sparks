@@ -14,7 +14,7 @@ install_pair() {
         echo 'qwen-sparks already exists. From your verified checkout, run ./qwen up WORKER to resume.' >&2
         return 2
     fi
-    git clone --depth 1 --branch v1.2.0 https://github.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks.git qwen-sparks
+    git clone --depth 1 --branch v1.2.1 https://github.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks.git qwen-sparks
     cd qwen-sparks
     exec ./qwen up "$@" </dev/null
 }

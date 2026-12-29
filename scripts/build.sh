@@ -6,7 +6,7 @@ out=${1:?usage: build.sh /absolute/state/path}
 [[ "$out" = /* ]] || exit 2
 root=$(cd "$(dirname "$0")/.." && pwd)
 revision=d83e12cc5f76c056a8fb2db1420e984fe11405d3
-tree=38c0d5fde81b403e3c37cc7ef73e83e189805c7b
+tree=e0470fafc2b3492941449481df4f5b038d2d0a4c
 zig_hash=9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8
 mkdir -p "$out"
 tmp=$(mktemp -d "$out/build.XXXXXXXX")

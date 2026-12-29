@@ -22,7 +22,7 @@
 On the **head Spark**, replace `user@192.0.2.2` with your worker’s SSH login and ConnectX-7 IPv4 address. Use a directory where you can create `qwen-sparks`. Check the [requirements](#requirements) and [download terms](#sources-and-terms) first.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks/v1.2.0/install.sh | bash -s -- user@192.0.2.2
+curl -fsSL https://raw.githubusercontent.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks/v1.2.1/install.sh | bash -s -- user@192.0.2.2
 ```
 
 The [installer](install.sh) clones the tagged recipe, checks both machines, builds TensorFold once, fetches and checks the model files, then copies the runtime and weights to the worker over SSH. It starts the worker first and tests a chat request before printing **Ready**. A fresh install downloads about **125 GiB** of weights and copies another 125 GiB over the link. Leave the terminal open until startup finishes.
@@ -30,7 +30,7 @@ The [installer](install.sh) clones the tagged recipe, checks both machines, buil
 To inspect the code and run a preflight before starting, use this path instead.
 
 ```bash
-git clone --depth 1 --branch v1.2.0 https://github.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks.git qwen-sparks
+git clone --depth 1 --branch v1.2.1 https://github.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks.git qwen-sparks
 cd qwen-sparks
 ./qwen check user@192.0.2.2
 ./qwen up user@192.0.2.2
@@ -48,7 +48,7 @@ curl -fsS http://127.0.0.1:8888/v1/chat/completions \
 
 From a laptop, run `ssh -NT -L 127.0.0.1:8888:127.0.0.1:8888 user@head` and point your client to `http://127.0.0.1:8888/v1`. Set the model ID to `Qwen3.8-Flash-Next`. The loopback API has no authentication. Use a trusted host.
 
-**Tool calling works with thinking on or off, streaming or non-streaming.** The Qwen XML parser handles literal or nested `</parameter>` and `</tool_call>` tags inside argument values, omitted `</function>` closers, and multiple `<function=...>` blocks in one `<tool_call>`. Live streaming and non-streaming checks matched across no-arg, typed, parallel, escaped JSON, unicode, multiline code, embedded XML tags, and required tool choice. Keep thinking enabled for more reliable automatic tool selection on open-ended prompts.
+**Tool calling works with thinking on or off, streaming or non-streaming.** The Qwen XML parser handles literal or nested `</parameter>` and `</tool_call>` tags inside argument values, omitted `</function>` closers, and multiple `<function=...>` blocks in one `<tool_call>`. In `v1.2.1`, unambiguous shortened names for hashed MCP tools (`mcp__<server>_<hex>__<tool>`) resolve to the offered tool and its parameter schema, unoffered-tool warnings log the exact names, and setting `TF_PASS_UNOFFERED_TOOLS=1` passes well-formed unknown `<tool_call>` blocks through as `tool_calls` so agent clients can return a tool-not-found error instead of showing raw XML. Live streaming and non-streaming checks matched across no-arg, typed, parallel, escaped JSON, unicode, multiline code, embedded XML tags, hashed MCP aliases, unknown-tool passthrough, and required tool choice. Keep thinking enabled for more reliable automatic tool selection on open-ended prompts.
 
 ## Benchmarks
 
