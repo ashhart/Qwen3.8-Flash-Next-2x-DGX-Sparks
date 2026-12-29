@@ -22,7 +22,7 @@
 On the **head Spark**, replace `user@192.0.2.2` with your worker’s SSH login and ConnectX-7 IPv4 address. Use a directory where you can create `qwen-sparks`. Check the [requirements](#requirements) and [download terms](#sources-and-terms) first.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks/v1.1.0/install.sh | bash -s -- user@192.0.2.2
+curl -fsSL https://raw.githubusercontent.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks/v1.2.0/install.sh | bash -s -- user@192.0.2.2
 ```
 
 The [installer](install.sh) clones the tagged recipe, checks both machines, builds TensorFold once, fetches and checks the model files, then copies the runtime and weights to the worker over SSH. It starts the worker first and tests a chat request before printing **Ready**. A fresh install downloads about **125 GiB** of weights and copies another 125 GiB over the link. Leave the terminal open until startup finishes.
@@ -30,7 +30,7 @@ The [installer](install.sh) clones the tagged recipe, checks both machines, buil
 To inspect the code and run a preflight before starting, use this path instead.
 
 ```bash
-git clone --depth 1 --branch v1.1.0 https://github.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks.git qwen-sparks
+git clone --depth 1 --branch v1.2.0 https://github.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks.git qwen-sparks
 cd qwen-sparks
 ./qwen check user@192.0.2.2
 ./qwen up user@192.0.2.2
@@ -48,7 +48,7 @@ curl -fsS http://127.0.0.1:8888/v1/chat/completions \
 
 From a laptop, run `ssh -NT -L 127.0.0.1:8888:127.0.0.1:8888 user@head` and point your client to `http://127.0.0.1:8888/v1`. Set the model ID to `Qwen3.8-Flash-Next`. The loopback API has no authentication. Use a trusted host.
 
-**Keep thinking enabled for automatic tool selection.** With thinking disabled, only one of three tool checks passed. Both streaming and ordinary calls worked with thinking enabled or tool choice set to required.
+**Tool calling works with thinking on or off, streaming or non-streaming.** The Qwen XML parser handles literal or nested `</parameter>` and `</tool_call>` tags inside argument values, omitted `</function>` closers, and multiple `<function=...>` blocks in one `<tool_call>`. Live streaming and non-streaming checks matched across no-arg, typed, parallel, escaped JSON, unicode, multiline code, embedded XML tags, and required tool choice. Keep thinking enabled for more reliable automatic tool selection on open-ended prompts.
 
 ## Benchmarks
 
@@ -59,7 +59,7 @@ From a laptop, run `ssh -NT -L 127.0.0.1:8888:127.0.0.1:8888 user@head` and poin
 | Difference from published figures | +0.41% | +6.75% |
 | Seven additional runs on the first launch, median | 97.46 | 170.57 |
 
-**Cold prefill** reached **2,883 tok/s** at 2k (0.71 s), **3,390 tok/s** at 8k (2.42 s), **3,248 tok/s** at 32k (10.09 s) and **3,108 tok/s** at 64k (21.09 s), matching plain cold output IDs at every length. With the 12 GiB prompt cache enabled, multi-turn prefix reuse dropped ~45k-token TTFT from 14.47 s cold to **0.39 s** cached (`75.2–87.2 tok/s` sampled `reasoning_effort="xhigh"` decode).
+**Cold prefill** reached **2,883 tok/s** at 2k (0.71 s), **3,390 tok/s** at 8k (2.42 s), **3,248 tok/s** at 32k (10.09 s) and **3,108 tok/s** at 64k (21.09 s), matching plain cold output IDs at every length. With the 12 GiB prompt cache enabled, multi-turn prefix reuse dropped ~45k-token TTFT from 14.47 s cold to **0.39 s** cached (`75.2–87.2 tok/s` sampled `reasoning_effort="xhigh"` decode). In `v1.2.0`, pooled snapshot spares, parallel rank cache operations, parked TP lane reuse, and background turn warming cut 79k-token multi-turn cached TTFT to **190 ms** when assistant reasoning stays in history and **169 ms** after a 1.5 s tool pause when reasoning is stripped (vs 27.95 s cold), matching cold prefill and plain non-speculative decoding bit-for-bit.
 
 **The prose result is effectively a tie.** Its 0.40 tok/s margin is smaller than run-to-run variation and the precision of the published baseline. Five of six prose samples and all six Python samples exceeded those published figures.
 
@@ -99,7 +99,7 @@ By default files live under `~/.local/share/qwen-sparks` on each host. To use a 
 
 Each Spark keeps all 512 NVFP4 routed experts and the full shared expert. During short decode passes, the ranks sort active routed expert IDs and balance them against rank 0's 12-bit packed shared expert, eliminating per-layer shared-expert RoCE gathers and `s.y` zeroing. During prefill (`TF_FLASHNEXT_CHUNK=8192`, `TF_FLASHNEXT_PROMPT_EXPERT_TILE=2`, `NCCL_PROTO=Simple`), each rank processes its row half independently across all 11 expert slots and gathers pre-rounded BF16 branch outputs (0-ULP identical to FP32 gather followed by writeback rounding) with 128-bit vectorized column copies.
 
-DFlash2 proposes tokens using an MXFP8 copy of the drafter and a shortlist (with sampled adaptive survival pruning enabled alongside greedy adaptive pruning). The NVIDIA target verifies proposals using its original BF16 dense values, NVFP4 routed weights and full vocabulary. The [profile](profile.json) also enables compact, reversible BF16 storage, a 22-row verification window, up to eight proposals, and a 12 GiB TP2+DFlash2 prompt cache (saving and restoring DFlash2 KV rings alongside target state). This path is experimental, text-only and serves one request at a time.
+DFlash2 proposes tokens using an MXFP8 copy of the drafter and a shortlist (with sampled adaptive survival pruning enabled alongside greedy adaptive pruning). The NVIDIA target verifies proposals using its original BF16 dense values, NVFP4 routed weights and full vocabulary. The [profile](profile.json) also enables compact, reversible BF16 storage, a 22-row verification window, up to eight proposals, and a 12 GiB TP2+DFlash2 prompt cache (saving and restoring DFlash2 KV rings alongside target state). Between turns, both ranks reuse 64 MiB-bucketed snapshot allocations, run snapshot save, drop, and lane setup in parallel, park idle TP lanes to keep CUDA graphs warm, warm stripped-reasoning turns in the background, and reuse prior BPE token prefixes across message boundaries. This path is experimental, text-only and serves one request at a time.
 
 ## Sources and terms
 
