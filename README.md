@@ -22,7 +22,7 @@
 On the **head Spark**, replace `user@192.0.2.2` with your worker’s SSH login and ConnectX-7 IPv4 address. Use a directory where you can create `qwen-sparks`. Check the [requirements](#requirements) and [download terms](#sources-and-terms) first.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks/v1.0.0/install.sh | bash -s -- user@192.0.2.2
+curl -fsSL https://raw.githubusercontent.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks/v1.1.0/install.sh | bash -s -- user@192.0.2.2
 ```
 
 The [installer](install.sh) clones the tagged recipe, checks both machines, builds TensorFold once, fetches and checks the model files, then copies the runtime and weights to the worker over SSH. It starts the worker first and tests a chat request before printing **Ready**. A fresh install downloads about **125 GiB** of weights and copies another 125 GiB over the link. Leave the terminal open until startup finishes.
@@ -30,7 +30,7 @@ The [installer](install.sh) clones the tagged recipe, checks both machines, buil
 To inspect the code and run a preflight before starting, use this path instead.
 
 ```bash
-git clone --depth 1 --branch v1.0.0 https://github.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks.git qwen-sparks
+git clone --depth 1 --branch v1.1.0 https://github.com/ashhart/Qwen3.8-Flash-Next-2x-DGX-Sparks.git qwen-sparks
 cd qwen-sparks
 ./qwen check user@192.0.2.2
 ./qwen up user@192.0.2.2
