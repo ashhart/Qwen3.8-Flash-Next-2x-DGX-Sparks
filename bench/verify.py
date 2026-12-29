@@ -18,7 +18,8 @@ def need(ok, message):
 def same(r, ref):
     for field in ("name", "count", "temperature", "seed", "prompt", "output_sha256"):
         need(r[field] == ref[field], f"{r['name']} differs in {field}")
-    need(r["cached"] == ref["cached"] == 0, "prefix cache hit")
+    need(ref["cached"] == 0, "plain reference cached")
+    need(type(r["cached"]) is int and 0 <= r["cached"] < r["prompt"], "invalid cached count")
     need(all(re.fullmatch("[a-f0-9]{64}", r[k]) for k in ("output_sha256", "request_hash")), "missing digest")
     need(math.isfinite(r["tok_s"]) and r["tok_s"] > 0, "invalid timing")
     if not r["draft"]:

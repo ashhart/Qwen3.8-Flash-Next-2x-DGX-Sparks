@@ -13,7 +13,7 @@
 
 # Qwen3.8 Flash Next on two DGX Sparks
 
-**97.17 tok/s on prose · 169.83 tok/s on Python** with one active client, TensorFold and NVIDIA’s original NVFP4 checkpoint. This experimental recipe serves text over an OpenAI-compatible API with a 262,144-token window.
+**97.40 tok/s on prose · 169.73 tok/s on Python · up to 3,390 tok/s cold prefill** with one active client, TensorFold, 12 GiB TP2+DFlash2 prompt caching and NVIDIA’s original NVFP4 checkpoint. This experimental recipe serves text over an OpenAI-compatible API with a 262,144-token window.
 
 **Credit to [Mia’s AI Lab](https://github.com/MiaAI-Lab).** Their [dual-Spark TensorFold recipe](https://github.com/MiaAI-Lab/Qwen3.8-Flash-Dual-DGX-Sparks-TensorFold/tree/dc05c912342ec19467b3b7b686888de763f2ada1) provided the starting point for the checkpoint, two-host setup and RoCE configuration. Their [sparkDash](https://github.com/MiaAI-Lab/sparkDash/tree/6e2a394757f705ee56bff66f844345789bf60b1d) defines the benchmark tasks.
 
@@ -55,11 +55,13 @@ From a laptop, run `ssh -NT -L 127.0.0.1:8888:127.0.0.1:8888 user@head` and poin
 | One active request, decode tok/s | Prose | Python |
 |---|---:|---:|
 | [WeCodePixels, published vLLM result](https://github.com/WeCodePixels/qwen38-flash-next-dual-spark/tree/d95d76871c91249c6cbbf7e24d46738547abcc54#8-against-16-sequences) | 97 | 159 |
-| **TensorFold, mean of two fresh launch medians** | **97.17** | **169.83** |
-| Difference from published figures | +0.18% | +6.81% |
-| Seven additional runs on the second launch, median | 98.18 | 170.85 |
+| **TensorFold, mean of two fresh launch medians** | **97.40** | **169.73** |
+| Difference from published figures | +0.41% | +6.75% |
+| Seven additional runs on the first launch, median | 97.46 | 170.57 |
 
-**The prose result is effectively a tie.** Its 0.17 tok/s margin is smaller than the variation between requests and the precision of the published baseline. Four of six prose samples and all six Python samples exceeded those published figures.
+**Cold prefill** reached **2,883 tok/s** at 2k (0.71 s), **3,390 tok/s** at 8k (2.42 s), **3,248 tok/s** at 32k (10.09 s) and **3,108 tok/s** at 64k (21.09 s), matching plain cold output IDs at every length. With the 12 GiB prompt cache enabled, multi-turn prefix reuse dropped ~45k-token TTFT from 14.47 s cold to **0.39 s** cached (`75.2–87.2 tok/s` sampled `reasoning_effort="xhigh"` decode).
+
+**The prose result is effectively a tie.** Its 0.40 tok/s margin is smaller than run-to-run variation and the precision of the published baseline. Five of six prose samples and all six Python samples exceeded those published figures.
 
 WeCodePixels measured their own hardware with a server configured for 16 sequences and [FP8 dense target projections](https://github.com/WeCodePixels/qwen38-flash-next-dual-spark/blob/d95d76871c91249c6cbbf7e24d46738547abcc54/fp8dense/fp8dense-nvidia.py). Our measurements use a single-stream native server on a different pair. The comparison covers single-client decode only. Both prompts were used during tuning.
 
@@ -79,7 +81,7 @@ Run these commands from `qwen-sparks` on the head.
 | `./qwen down` | Stop this pair and keep the weights and engine |
 | `./qwen up user@192.0.2.2` | Resume setup after an interrupted download or start again |
 
-If SSH travels over another network, use `./qwen up user@worker --peer 192.0.2.2`. The optional `--port` and `--master-port` switches change the local API and private rank ports. Stop the existing pair before changing ports. Both ranks run as transient systemd services and need a new `up` after reboot.
+If SSH travels over another network, use `./qwen up user@worker --peer 192.0.2.2`. The optional `--port`, `--master-port` and `--prompt-cache-gib` (default `12`, `0` disables) switches configure the local API, private rank port and per-rank prompt cache. Stop the existing pair before changing ports. Both ranks run as transient systemd services and need a new `up` after reboot.
 
 For **pre-staged weights**, use `./qwen up user@worker --models /srv/qwen` with the same absolute path on both hosts. Each needs `target/` and `drafter/` containing the exact files in [models.json](models.json). A shared read-only mount works. This mode verifies the files on both ranks and skips weight downloads and copying.
 
@@ -95,9 +97,9 @@ By default files live under `~/.local/share/qwen-sparks` on each host. To use a 
 
 ## How it works
 
-Each Spark keeps all 512 NVFP4 routed experts. During short decode passes, the ranks sort the active expert IDs and alternate ownership, so each gets roughly half of the unique experts in that pass. Large batches use a fixed partition. The shared expert can run alongside the routed experts. This trades memory for a shorter wait at synchronization points. The engine reported 76.17 GiB per rank, up from 44.53 GiB before replication.
+Each Spark keeps all 512 NVFP4 routed experts and the full shared expert. During short decode passes, the ranks sort active routed expert IDs and balance them against rank 0's 12-bit packed shared expert, eliminating per-layer shared-expert RoCE gathers and `s.y` zeroing. During prefill (`TF_FLASHNEXT_CHUNK=8192`, `TF_FLASHNEXT_PROMPT_EXPERT_TILE=2`, `NCCL_PROTO=Simple`), each rank processes its row half independently across all 11 expert slots and gathers pre-rounded BF16 branch outputs (0-ULP identical to FP32 gather followed by writeback rounding) with 128-bit vectorized column copies.
 
-DFlash2 proposes tokens using an MXFP8 copy of the drafter and a shortlist. The NVIDIA target verifies proposals using its original BF16 dense values, NVFP4 routed weights and full vocabulary. The [profile](profile.json) also enables compact, reversible BF16 storage, a 22-row verification window and up to eight proposals, one more mask position than the trained block. This path is experimental, text-only and serves one request at a time, with prefix caching disabled.
+DFlash2 proposes tokens using an MXFP8 copy of the drafter and a shortlist (with sampled adaptive survival pruning enabled alongside greedy adaptive pruning). The NVIDIA target verifies proposals using its original BF16 dense values, NVFP4 routed weights and full vocabulary. The [profile](profile.json) also enables compact, reversible BF16 storage, a 22-row verification window, up to eight proposals, and a 12 GiB TP2+DFlash2 prompt cache (saving and restoring DFlash2 KV rings alongside target state). This path is experimental, text-only and serves one request at a time.
 
 ## Sources and terms
 

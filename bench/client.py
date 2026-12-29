@@ -25,7 +25,7 @@ def prompts(path):
     return {"prose": joined("DECODE_PROSE_PROMPT"), "code": "\n".join((name, spec, joined("CODE_TASK_TAIL")))}
 
 
-def run(args, name, text, count, draft, temperature=0.0, seed=1234):
+def run(args, name, text, count, draft, temperature=0.0, seed=1234, require_cold=False):
     body = dict(model=args.model, messages=[dict(role="user", content=text)], stream=True,
                 stream_options={"include_usage": True}, max_tokens=count, ignore_eos=True,
                 temperature=temperature, seed=seed, chat_template_kwargs={"enable_thinking": False},
@@ -67,10 +67,14 @@ def run(args, name, text, count, draft, temperature=0.0, seed=1234):
         raise ValueError(f"{name}: missing proposal counters")
     if bool(stats["drafted"]) != draft:
         raise ValueError(f"{name}: unexpected proposal activity for draft={draft}")
-    if (usage.get("prompt_tokens_details") or {}).get("cached_tokens") != 0:
+    cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+    prompt = usage.get("prompt_tokens")
+    if type(cached) is not int or cached < 0 or (type(prompt) is int and cached >= prompt):
+        raise ValueError(f"{name}: invalid cached token count {cached}")
+    if require_cold and cached != 0:
         raise ValueError(f"{name}: expected a confirmed cold prompt")
     return dict(name=name, draft=draft, temperature=temperature, seed=seed, count=count, ids=ids,
                 request_hash=hashlib.sha256(data).hexdigest(), output_sha256=hashlib.sha256(json.dumps(ids).encode()).hexdigest(),
                 ttft=first-start, tok_s=(count-1)/(last-first), engine_tok_s=tf.get("tokens_per_second"),
-                prompt=usage.get("prompt_tokens"), cached=(usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
+                prompt=prompt, cached=cached,
                 speculative=stats)

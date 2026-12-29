@@ -44,10 +44,11 @@ class Recipe(unittest.TestCase):
                         addr="192.0.2.1", profile=pair.PROFILE, identity="0" * 64)
             cmd = node.command(opts)
             for flag, value in [("--host", "127.0.0.1"), ("--context", "262144"), ("--tp", "2"),
-                                ("--rank", str(rank)), ("--parallel", "1"), ("--prompt-cache-gib", "0"),
+                                ("--rank", str(rank)), ("--parallel", "1"), ("--prompt-cache-gib", "12"),
                                 ("--drafter-bits", "0"), ("--port", "8888")]:
                 self.assertEqual(cmd[cmd.index(flag) + 1], value)
             for key in ("TF_FLASHNEXT_BALANCED=1", "TF_FLASHNEXT_PACK=63", "TF_NVFP4_DECODE_WARPS=4",
+                        "TF_FLASHNEXT_CHUNK=8192", "TF_FLASHNEXT_PROMPT_EXPERT_TILE=2", "NCCL_PROTO=Simple",
                         "TF_ROCE_HCA=first,second", "NCCL_IB_HCA==first:1,second:1"):
                 self.assertIn(key, cmd)
 
@@ -104,15 +105,19 @@ class Recipe(unittest.TestCase):
     def test_evidence(self):
         data = json.loads((ROOT / "bench/results.json").read_text())
         _, mean, extra = verify.rates(data)
-        self.assertEqual([round(mean[k], 2) for k in ("prose", "code")], [97.17, 169.83])
-        self.assertEqual([round(extra[k], 2) for k in ("prose", "code")], [98.18, 170.85])
-        for key, changed in [("output_sha256", "0" * 64), ("cached", 12), ("count", 399),
+        self.assertEqual([round(mean[k], 2) for k in ("prose", "code")], [97.4, 169.73])
+        self.assertEqual([round(extra[k], 2) for k in ("prose", "code")], [97.46, 170.57])
+        for key, changed in [("output_sha256", "0" * 64), ("cached", -1), ("cached", 39), ("count", 399),
                              ("draft", False), ("request_hash", "0" * 64)]:
             sample = data["launches"][1]["timed"][0]
             old, sample[key] = sample[key], changed
             with self.assertRaises(ValueError):
                 verify.rates(data)
             sample[key] = old
+        data["prefill"][0]["sample"]["cached"] = 1
+        with self.assertRaises(ValueError):
+            verify.rates(data)
+        data["prefill"][0]["sample"]["cached"] = 0
         data["launches"].pop()
         with self.assertRaises(ValueError):
             verify.rates(data)

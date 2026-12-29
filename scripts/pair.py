@@ -67,6 +67,10 @@ class Pair:
         self.peer = getattr(args, "peer", None) or prev.get("peer")
         self.external = getattr(args, "models", None) or prev.get("models", "")
         self.worker_base = getattr(args, "worker_state", None) or prev.get("worker_base", "")
+        self.prompt_cache_gib = getattr(args, "prompt_cache_gib", None)
+        if self.prompt_cache_gib is None:
+            self.prompt_cache_gib = prev.get("prompt_cache_gib", 12)
+        require(0 <= self.prompt_cache_gib <= 32, "Use --prompt-cache-gib from 0 to 32")
         require(not self.external or Path(self.external).is_absolute(), "--models needs an absolute path")
         require(1024 <= self.port <= 65535 and 1024 <= self.master <= 65535
                 and self.port != self.master, "Use two different ports from 1024 to 65535")
@@ -74,7 +78,7 @@ class Pair:
         self.prev = prev
         self.nodes = [dict(rank=i, unit=f"qwen-sparks-{self.ident}-{i}",
                            root=str(self.root) if i == 0 else self.worker_base, port=self.port, master=self.master,
-                           models=self.external) for i in range(2)]
+                           models=self.external, prompt_cache_gib=self.prompt_cache_gib) for i in range(2)]
 
     def call(self, rank, action, **extra):
         opts = dict(self.nodes[rank], **extra)
@@ -120,7 +124,8 @@ class Pair:
         for i in range(2):
             self.call(i, "prepare")
         save(self.file, dict(worker=self.worker, port=self.port, master=self.master, id=self.ident,
-                             models=self.external, peer=self.peer, worker_base=self.worker_base))
+                             models=self.external, peer=self.peer, worker_base=self.worker_base,
+                             prompt_cache_gib=self.prompt_cache_gib))
         rt = self.root / "runtime"
         stamp = self.root / "engine.json"
         key = [sha(REPO / f) for f in ("patches/tensorfold.patch", "scripts/build.sh")]
@@ -226,6 +231,7 @@ def cli():
         sub.add_argument("--worker-state", help="absolute parent for private state on the worker")
         sub.add_argument("--port", type=int, help="loopback API port (default 8888)")
         sub.add_argument("--master-port", type=int, help="rank rendezvous port (default 29551)")
+        sub.add_argument("--prompt-cache-gib", type=int, help="prompt cache size in GiB per rank (default 12; 0 disables)")
     for name, desc in [("status", "check both ranks and API"), ("logs", "recent journal entries"),
                        ("bench", "check exact responses and measure decode"), ("down", "stop just this pair")]:
         subs.add_parser(name, help=desc)

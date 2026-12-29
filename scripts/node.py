@@ -170,7 +170,8 @@ def command(opts):
             "--name", "Qwen3.8-Flash-Next", "--host", "127.0.0.1", "--port", str(opts["port"]),
             "--tp", "2", "--rank", str(opts["rank"]), "--master", opts["addr"],
             "--master-port", str(opts["master"]), "--rank-secret", str(root / "rank.key"),
-            "--context", "262144", "--parallel", "1", "--prompt-cache-gib", "0",
+            "--context", "262144", "--parallel", "1",
+            "--prompt-cache-gib", str(opts.get("prompt_cache_gib", 12)),
             "--drafter", str(models(opts) / "drafter"), "--drafter-bits", "0"]
     return ["systemd-run", *SCOPE, "--collect", "--quiet", "--unit=" + opts["unit"],
             "--property=UMask=0077", "--property=LimitCORE=0", "--property=TimeoutStopSec=90",
